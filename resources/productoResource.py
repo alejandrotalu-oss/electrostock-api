@@ -1,3 +1,5 @@
+import json
+
 from flask import request
 from flask_restful import Resource
 from pydantic import ValidationError
@@ -28,7 +30,7 @@ class ProductoResource(Resource):
         except ValidationError as e:
             return {
                 "msg": "Datos inválidos",
-                "errores": e.errors()
+                "errores": json.loads(e.json())
             }, 400
 
         producto_existente = Producto.query.filter_by(

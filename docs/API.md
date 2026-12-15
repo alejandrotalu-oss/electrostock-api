@@ -87,6 +87,7 @@ en requirements.txt ni migraciones de base de datos.
 |---|---|---|
 | GET | /api/categorias | Listar categorías |
 | POST | /api/categorias | Crear categoría |
+| GET | /api/categorias/{id} | Consultar categoría por ID |
 | GET | /api/productos | Listar productos |
 | POST | /api/productos | Crear producto |
 | GET | /api/proveedores | Listar proveedores |
@@ -122,6 +123,106 @@ Ejemplo obtenido durante las pruebas de ejecución:
   }
 ]
 ```
+
+### GET /api/categorias/{id}
+
+Devuelve una categoria especifica mediante su identificador.
+
+#### Parametros de ruta
+
+| Parametro | Tipo | Obligatorio | Validacion |
+|---|---|---|---|
+| id | integer | Si | Entre 1 y 2147483647 |
+
+La solicitud no requiere un cuerpo JSON.
+
+La ruta registrada en Flask es `/api/categorias/<int:id>`.
+
+#### Ejemplo de consulta
+
+Solicitud: `GET /api/categorias/1`.
+
+Respuesta obtenida: HTTP 200 OK.
+
+    {
+        "id": 1,
+        "nombre": "Sensores",
+        "descripcion": "Sensores industriales y electronicos"
+    }
+
+La respuesta contiene un objeto JSON individual.
+Los campos opcionales conservan su valor null.
+
+#### Codigos de respuesta HTTP
+
+| Codigo | Condicion |
+|---|---|
+| 200 | Categoria encontrada |
+| 400 | Identificador entero fuera del rango |
+| 404 | Categoria inexistente |
+| 404 | Formato rechazado por el enrutador |
+| 405 | Metodo HTTP no permitido |
+
+#### Validacion del identificador
+
+| Identificador | HTTP | Comportamiento |
+|---|---:|---|
+| 1 | 200 | Categoria existente |
+| 999999 | 404 | Categoria inexistente |
+| 2147483647 | 404 | Limite valido sin registro |
+| 0 | 400 | Fuera del rango |
+| 2147483648 | 400 | Superior al limite |
+| 99999999999999999999 | 400 | Entero extremadamente grande |
+| -1 | 404 | Rechazado por Flask |
+| abc | 404 | Rechazado por Flask |
+| 1.5 | 404 | Rechazado por Flask |
+| 001 | 200 | Convertido al entero 1 |
+
+#### Implementacion tecnica
+
+CategoriaDetailResource es independiente de CategoriaResource.
+
+El rango del identificador se valida antes de ejecutar
+el metodo de consulta de SQLAlchemy.
+
+La recuperacion por clave primaria utiliza:
+
+    categoria = db.session.get(Categoria, id)
+
+La respuesta se serializa mediante CategoriaResponse:
+
+    CategoriaResponse.model_validate(
+        categoria, from_attributes=True
+    ).model_dump(mode="json")
+
+El limite superior corresponde al tipo INTEGER
+de PostgreSQL: 2147483647.
+
+#### Manejo de errores
+
+Categoria inexistente: HTTP 404.
+
+    {"msg": "La categoría no existe"}
+
+Identificador fuera del rango: HTTP 400.
+
+    {"msg": "El ID debe estar entre 1 y 2147483647"}
+
+Los formatos incompatibles son rechazados por Flask.
+Durante las pruebas devolvieron HTTP 404 con contenido HTML.
+
+#### Metodos HTTP
+
+El endpoint individual implementa GET.
+
+Flask habilita automaticamente HEAD y OPTIONS.
+
+Una solicitud POST al endpoint individual devuelve HTTP 405.
+
+Cabecera Allow obtenida: OPTIONS, GET, HEAD.
+
+Las operaciones de actualizacion y eliminacion
+todavia no se encuentran implementadas.
 
 ### POST /api/categorias
 
@@ -539,6 +640,142 @@ o de la simulación de IntegrityError.
 - El porcentaje de éxito corresponde únicamente
   a los casos ejecutados y no representa una
   cobertura completa del código.
+
+### Pruebas de consulta individual de categorías
+
+Durante la ampliación CRUD del módulo se ejecutaron
+27 casos de prueba.
+
+| Tipo de prueba | Ejecutadas | Superadas | Fallidas |
+|---|---:|---:|---:|
+| HTTP | 15 | 15 | 0 |
+| Regresión | 12 | 12 | 0 |
+| Total | 27 | 27 | 0 |
+
+Porcentaje de éxito: 100 %.
+
+#### Pruebas HTTP
+
+| Grupo | Descripción | Ejecutadas | Superadas |
+|---|---|---:|---:|
+| A | Categorías existentes | 6 | 6 |
+| B | Categorías inexistentes | 2 | 2 |
+| C | Identificadores fuera del rango | 3 | 3 |
+| D | Formatos del identificador | 4 | 4 |
+| Total | | 15 | 15 |
+
+Distribución de respuestas obtenidas:
+
+| Código HTTP | Cantidad |
+|---|---:|
+| 200 | 7 |
+| 400 | 3 |
+| 404 | 5 |
+| 500 | 0 |
+| Total | 15 |
+
+Las respuestas HTTP 400 y 404 fueron esperadas
+y correspondieron a pruebas satisfactorias.
+
+#### Pruebas de regresión
+
+| Prueba | Caso | Resultado |
+|---|---|---|
+| R1 | Listado general de categorías | HTTP 200 |
+| R2 | Registro de categoría duplicada | HTTP 409 |
+| R3 | Registro de categoría inválida | HTTP 400 |
+| R4 | Listado de proveedores | HTTP 200 |
+| R5 | Listado de productos | HTTP 200 |
+| R6 | Listado de usuarios | HTTP 200 |
+| R7 | Identificador cero sin llamada a session.get | HTTP 400 |
+| R8 | Identificador superior al límite sin llamada a session.get | HTTP 400 |
+| R9 | Identificador extremadamente grande sin llamada a session.get | HTTP 400 |
+| R10 | Integridad exacta de datos límite | HTTP 200 |
+| R11 | Método POST no permitido | HTTP 405 |
+| R12 | Consistencia entre listado y consultas individuales | HTTP 200 |
+
+Las doce pruebas de regresión fueron superadas.
+
+#### Protección del método de consulta
+
+Las pruebas R7, R8 y R9 utilizaron unittest.mock
+para sustituir temporalmente db.session.get.
+
+Se verificó que los tres identificadores inválidos
+devolvieran HTTP 400 sin invocar el método simulado.
+
+La comprobación utilizó:
+
+    consulta_mock.assert_not_called()
+
+Las tres pruebas registraron cero llamadas
+al método de consulta.
+
+Esta verificación no constituye una auditoría
+completa de todas las operaciones SQL.
+
+#### Integridad y consistencia de los registros
+
+La prueba R10 verificó el contenido exacto
+de la categoría con identificador 6.
+
+Resultados obtenidos:
+
+- Longitud del nombre: 100 caracteres.
+- Longitud de la descripción: 255 caracteres.
+- Contenido del nombre: correcto.
+- Contenido de la descripción: correcto.
+- Sin truncamiento observado.
+
+La prueba R11 verificó que una solicitud POST
+al endpoint individual devolviera HTTP 405.
+
+La cabecera Allow incluyó OPTIONS, GET y HEAD.
+
+La prueba R12 comparó los seis objetos JSON
+del listado general con sus consultas individuales.
+
+- Registros comparados: 6.
+- Coincidencias exactas: 6.
+- Diferencias: 0.
+
+R12 se contabiliza como un único caso de regresión,
+aunque internamente realiza siete solicitudes.
+
+#### Conservación de funcionalidades existentes
+
+Las pruebas de regresión confirmaron la conservación
+de las siguientes cantidades de registros:
+
+| Módulo | Registros recuperados |
+|---|---:|
+| Categorías | 6 |
+| Proveedores | 5 |
+| Productos | 6 |
+| Usuarios | 4 |
+| Total | 21 |
+
+Se verificó el funcionamiento de los listados generales,
+el rechazo de categorías duplicadas y la validación
+de nombres compuestos únicamente por espacios.
+
+No se crearon nuevos registros durante esta etapa.
+
+#### Consideraciones de la ampliación CRUD
+
+- No se modificaron los modelos SQLAlchemy.
+- No se modificaron los schemas de Pydantic.
+- No se incorporaron dependencias adicionales.
+- No se generaron migraciones de base de datos.
+- Se conservaron las operaciones GET y POST de colección.
+- Se mantuvo el comportamiento predeterminado de Flask
+  para formatos de ruta incompatibles.
+- No se incorporaron manejadores globales de errores.
+- No se repitió una creación POST exitosa en esta etapa.
+- Las pruebas todavía no forman parte de una suite
+  permanente de pruebas automatizadas.
+- Los resultados no representan una cobertura completa
+  del código.
 
 ## 4. Proveedores
 
@@ -1555,7 +1792,19 @@ y deben reemplazarse por los valores reales.
 
 ## 9. Mejoras pendientes
 
-- [ ] Implementar consultas individuales por ID.
+- [x] Implementar consulta individual de categorías por ID.
+- [x] Implementar CategoriaDetailResource.
+- [x] Registrar la ruta individual de categorías.
+- [x] Validar el rango de identificadores de categorías.
+- [x] Verificar los formatos del identificador en Flask.
+- [x] Verificar las 15 pruebas HTTP de consulta individual.
+- [x] Verificar las 12 pruebas de regresión de consulta individual.
+- [x] Verificar la protección del método de consulta por ID.
+- [x] Verificar la consistencia entre listado y detalle de categorías.
+- [x] Verificar el rechazo de POST en el endpoint individual.
+- [ ] Implementar consulta individual de proveedores por ID.
+- [ ] Implementar consulta individual de productos por ID.
+- [ ] Implementar consulta individual de usuarios por ID.
 - [ ] Implementar actualización de registros.
 - [ ] Implementar eliminación de registros.
 - [ ] Implementar filtros y paginación.
@@ -1680,6 +1929,55 @@ de una suite permanente de pruebas automatizadas.
 También se encuentran pendientes las pruebas reales
 de concurrencia, la revisión de registros históricos
 y la limpieza controlada de los datos de prueba.
+
+### Balance de pruebas de ampliación CRUD
+
+| Módulo | HTTP | Regresión | Total |
+|---|---:|---:|---:|
+| Consulta individual de categorías | 15 | 12 | 27 |
+| Total | 15 | 12 | 27 |
+
+Resumen de resultados:
+
+- Pruebas ejecutadas: 27.
+- Pruebas superadas: 27.
+- Pruebas fallidas: 0.
+- Porcentaje de éxito: 100 %.
+
+Este balance corresponde a la implementación
+de la consulta individual de categorías por ID.
+
+### Balance general acumulado
+
+| Etapa | Pydantic | HTTP | Regresión | Total |
+|---|---:|---:|---:|---:|
+| Fortalecimiento de usuarios | 15 | 9 | 7 | 31 |
+| Fortalecimiento de proveedores | 40 | 13 | 6 | 59 |
+| Fortalecimiento de productos | 70 | 20 | 10 | 100 |
+| Fortalecimiento de categorías | 24 | 16 | 8 | 48 |
+| Consulta individual de categorías | 0 | 15 | 12 | 27 |
+| Total | 149 | 73 | 43 | 265 |
+
+Resumen general:
+
+- Pruebas ejecutadas: 265.
+- Pruebas superadas: 265.
+- Pruebas fallidas: 0.
+- Porcentaje de éxito: 100 %.
+
+El balance conserva separadas las etapas
+de fortalecimiento y ampliación CRUD.
+
+No se contabilizan las verificaciones preliminares
+del convertidor de Flask, las comprobaciones
+estructurales de rutas ni las solicitudes repetidas
+fuera de los casos de prueba definidos.
+
+Los casos de regresión que contienen varias solicitudes
+se contabilizan como un único caso de prueba.
+
+Los resultados corresponden al entorno de desarrollo
+y no representan una cobertura completa del backend.
 
 ## 11. Documentación relacionada
 

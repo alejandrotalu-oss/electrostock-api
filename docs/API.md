@@ -18,6 +18,22 @@ La URL corresponde al puerto predeterminado de Flask.
 - Validación de datos: Pydantic.
 - Persistencia: SQLAlchemy.
 
+### Dependencias adicionales de validación
+
+Para la validación del correo electrónico de usuarios
+mediante EmailStr de Pydantic, se incorporaron las
+siguientes dependencias:
+
+- email-validator==2.4.0
+- dnspython==2.9.2
+- idna==3.22
+
+Las versiones se encuentran registradas en requirements.txt.
+
+La compatibilidad de las dependencias instaladas fue
+verificada mediante pip check, sin detectar conflictos.
+
+
 ## 2. Resumen de endpoints
 
 | Método | Endpoint | Descripción |
@@ -235,7 +251,6 @@ un IntegrityError durante el registro del producto.
 Nota: el campo precio utiliza Decimal y se serializa
 como una cadena de texto mediante Pydantic en modo JSON.
 
-
 ## 6. Usuarios
 
 ### GET /api/users
@@ -261,22 +276,45 @@ lista vacía con código HTTP 200 OK.
 
 Registra un nuevo usuario.
 
-| Campo | Tipo | Obligatorio | Restricciones en base de datos |
-|---|---|---|---|
-| username | string | Sí | Único, máximo 80 caracteres |
-| email | string | Sí | Único, máximo 120 caracteres |
+#### Validación de campos
 
-Actualmente, Pydantic valida la presencia y el tipo
-de los campos. La validación de campos vacíos,
-longitudes máximas y formato del correo electrónico
-está pendiente de implementación en el schema.
+| Campo | Tipo | Obligatorio | Validación |
+|---|---|---|---|
+| username | string | Sí | De 1 a 80 caracteres, único |
+| email | string (EmailStr) | Sí | Formato válido, máximo 120 caracteres, único |
+
+El schema UserCreate utiliza Pydantic para validar
+la presencia, el tipo, el contenido y la longitud
+de los campos recibidos.
+
+Las restricciones de longitud coinciden con las
+definidas en el modelo SQLAlchemy.
+
+La unicidad se verifica mediante el resource y las
+restricciones de la base de datos.
+
+#### Normalización de datos
+
+El schema utiliza ConfigDict con la opción
+str_strip_whitespace=True para eliminar espacios
+externos del nombre de usuario.
+
+El tipo EmailStr valida y normaliza el correo
+electrónico, incluyendo la eliminación de espacios
+externos y la conversión del dominio a minúsculas.
+
+La longitud máxima del correo se verifica después
+de su validación y normalización.
+
+La normalización se realiza antes de verificar
+duplicados y almacenar los datos.
 
 Cuerpo de la solicitud:
 
 ```json
 {
-  "username": "alejo",
-  "email": "alejo@example.com"
+  "username": "  alejo  ",
+  "email": "  alejo@EXAMPLE.COM  "
 }
 ```
 
@@ -290,7 +328,7 @@ Respuesta esperada: HTTP 201 Created.
 }
 ```
 
-Errores contemplados:
+#### Manejo de errores
 
 | Código | Mensaje |
 |---|---|
@@ -299,32 +337,92 @@ Errores contemplados:
 | 409 | El correo ya existe |
 | 409 | Conflicto de integridad en la base de datos |
 
+Se contemplan los siguientes escenarios de HTTP 400:
+
+- Campos obligatorios ausentes.
+- Tipos de datos incorrectos.
+- Nombre de usuario vacío.
+- Nombre de usuario compuesto únicamente por espacios.
+- Nombre de usuario superior a 80 caracteres.
+- Correo electrónico vacío.
+- Formato de correo electrónico inválido.
+- Correo electrónico superior a 120 caracteres.
+
+Cuando existen varios campos inválidos, la respuesta
+puede incluir múltiples errores de validación.
+
+Los errores de Pydantic se convierten a estructuras
+compatibles con JSON mediante json.loads(e.json()).
+
+#### Control de duplicados e integridad
+
 El resource verifica previamente la existencia del
-nombre de usuario y del correo electrónico para
-evitar registros duplicados.
+nombre de usuario y del correo electrónico normalizados
+para evitar registros duplicados.
+
+Se verificó el rechazo de duplicados cuando los datos
+recibidos contienen espacios externos o cuando el
+dominio del correo electrónico contiene mayúsculas.
 
 También captura excepciones IntegrityError y ejecuta
 un rollback de la sesión ante conflictos de integridad
 durante el registro.
 
+#### Serialización de respuestas
+
 La serialización de los modelos SQLAlchemy se realiza
 mediante Pydantic utilizando from_attributes=True
 y model_dump(mode="json").
 
-Los errores de validación de Pydantic se convierten
-a estructuras compatibles con JSON.
+El schema UserResponse conserva los campos id,
+username y email.
 
-Se verificaron mediante pruebas HTTP las operaciones
-GET y POST, los controles de duplicados y la validación
-de campos obligatorios.
+#### Pruebas realizadas
 
-El manejo de IntegrityError y rollback fue verificado
-mediante una prueba controlada con unittest.mock.
-Las pruebas de conflictos reales de integridad y
-concurrencia en PostgreSQL quedan pendientes.
+Durante el fortalecimiento de la validación de usuarios
+se realizaron las siguientes pruebas:
 
-El registro de usuarios no constituye por sí mismo
-un sistema de autenticación.
+| Tipo de prueba | Realizadas | Superadas | Fallidas |
+|---|---:|---:|---:|
+| Validación directa de Pydantic | 15 | 15 | 0 |
+| Pruebas HTTP | 9 | 9 | 0 |
+| Pruebas de regresión | 7 | 7 | 0 |
+| Total | 31 | 31 | 0 |
+
+Porcentaje de éxito: 100%.
+
+Se verificaron los siguientes comportamientos:
+
+- Validación de campos obligatorios.
+- Validación de tipos de datos.
+- Rechazo de campos vacíos.
+- Validación de valores límite.
+- Validación del formato del correo electrónico.
+- Normalización de espacios externos.
+- Normalización del dominio del correo electrónico.
+- Serialización de errores de validación.
+- Persistencia de datos normalizados.
+- Control de duplicados después de la normalización.
+- Conservación de los registros existentes.
+
+El manejo de IntegrityError y rollback también fue
+verificado en una etapa anterior mediante una prueba
+controlada con unittest.mock.
+
+#### Limitaciones y consideraciones
+
+- EmailStr valida el formato del correo electrónico,
+  pero no garantiza la existencia real del buzón.
+- La normalización del dominio no implica que todo
+  el correo sea insensible a mayúsculas y minúsculas.
+- Los registros históricos no se normalizan
+  automáticamente.
+- Las pruebas de conflictos reales de integridad y
+  concurrencia en PostgreSQL quedan pendientes.
+- Las pruebas realizadas todavía no forman parte
+  de una suite permanente de pruebas automatizadas.
+- El registro de usuarios no constituye por sí mismo
+  un sistema de autenticación.
 
 
 ## 7. Manejo de errores
@@ -378,15 +476,21 @@ Para registrar productos correctamente:
 Los identificadores de los ejemplos son ilustrativos
 y deben reemplazarse por los valores reales.
 
-
 ## 9. Mejoras pendientes
 
 - [ ] Implementar consultas individuales por ID.
 - [ ] Implementar actualización de registros.
 - [ ] Implementar eliminación de registros.
 - [ ] Implementar filtros y paginación.
-- [ ] Mejorar la validación de correos electrónicos.
-- [ ] Validar campos vacíos y longitudes máximas en usuarios.
+- [x] Mejorar la validación del correo electrónico en usuarios.
+- [x] Validar campos vacíos y longitudes máximas en usuarios.
+- [x] Implementar la normalización de datos en usuarios.
+- [x] Incorporar las dependencias de validación de correo.
+- [x] Verificar las validaciones directas de Pydantic en usuarios.
+- [x] Verificar las validaciones HTTP en usuarios.
+- [x] Verificar regresiones después de fortalecer UserCreate.
+- [ ] Mejorar la validación del correo electrónico en proveedores.
+- [ ] Revisar la normalización de registros históricos de usuarios.
 - [ ] Validar el formato de las URL de imágenes.
 - [x] Revisar el manejo de integridad en proveedores.
 - [x] Verificar la serialización de usuarios.
@@ -394,10 +498,8 @@ y deben reemplazarse por los valores reales.
 - [x] Verificar el manejo de IntegrityError simulado en usuarios.
 - [ ] Verificar conflictos reales de integridad y concurrencia.
 - [ ] Implementar autenticación y autorización.
-- [ ] Implementar pruebas automatizadas.
+- [ ] Implementar una suite permanente de pruebas automatizadas.
 - [ ] Integrar la API con el frontend.
-
-
 
 ## 10. Alcance de la documentación
 

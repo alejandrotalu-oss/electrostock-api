@@ -1,12 +1,12 @@
-# Schemas de Pydantic para el modelo User.
-# UserCreate: valida los datos que llegan del cliente (POST).
-# UserResponse: serializa los datos que devolvemos al cliente (GET).
-from pydantic import BaseModel
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 
 class UserCreate(BaseModel):
-    username: str
-    email: str
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    username: str = Field(min_length=1, max_length=80)
+    email: EmailStr = Field(max_length=120)
 
 
 class UserResponse(BaseModel):

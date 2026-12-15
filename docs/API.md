@@ -90,6 +90,7 @@ en requirements.txt ni migraciones de base de datos.
 | GET | /api/categorias/{id} | Consultar categoría por ID |
 | GET | /api/productos | Listar productos |
 | POST | /api/productos | Crear producto |
+| GET | /api/productos/{id} | Consultar producto por ID |
 | GET | /api/proveedores | Listar proveedores |
 | POST | /api/proveedores | Crear proveedor |
 | GET | /api/proveedores/{id} | Consultar proveedor por ID |
@@ -1494,6 +1495,179 @@ Ejemplo de un registro obtenido durante las pruebas:
 El ejemplo representa un elemento de la lista de
 productos obtenida durante las pruebas de integración.
 
+### GET /api/productos/{id}
+
+Permite consultar un producto individual mediante
+su identificador unico.
+
+#### Parametros de ruta
+
+| Parametro | Tipo | Obligatorio | Descripcion |
+|---|---|---|---|
+| id | Integer | Si | Identificador del producto |
+
+El identificador debe estar comprendido entre
+1 y 2147483647, inclusive.
+
+Este endpoint no requiere un cuerpo de solicitud.
+
+#### Ejemplo de solicitud
+
+~~~bash
+curl -i http://127.0.0.1:5000/api/productos/1
+~~~
+
+#### Respuesta exitosa
+
+Codigo HTTP: `200 OK`.
+
+~~~json
+{
+    "id": 1,
+    "nombre": "Contactor Schneider 25A",
+    "codigo": "CONT-001",
+    "descripcion": "Contactor trifasico",
+    "precio": "150.50",
+    "stock": 10,
+    "imagen_url": null,
+    "categoria_id": 1,
+    "proveedor_id": 1
+}
+~~~
+
+La respuesta contiene un objeto JSON individual
+con los nueve campos definidos en ProductoResponse.
+
+Consideraciones sobre los tipos de datos:
+
+- El precio se serializa como string decimal.
+- El stock se devuelve como entero.
+- El identificador del producto es un entero.
+- categoria_id y proveedor_id son enteros.
+- descripcion e imagen_url pueden contener null.
+- No se incluyen objetos anidados de categoria
+  o proveedor.
+
+#### Codigos de respuesta HTTP
+
+| Codigo | Descripcion |
+|---|---|
+| 200 | Producto encontrado |
+| 400 | Identificador fuera del rango permitido |
+| 404 | Producto inexistente o ruta no reconocida |
+| 405 | Metodo HTTP no permitido |
+
+#### Producto inexistente
+
+Cuando el identificador es valido, pero no existe
+un producto asociado, se devuelve HTTP 404.
+
+~~~json
+{
+    "msg": "El producto no existe"
+}
+~~~
+
+#### Identificador fuera del rango
+
+Cuando el identificador entero es cero o supera
+2147483647, se devuelve HTTP 400.
+
+~~~json
+{
+    "msg": "El ID debe estar entre 1 y 2147483647"
+}
+~~~
+
+#### Comportamiento de los identificadores
+
+| Identificador | HTTP | Formato | Descripcion |
+|---|---|---|---|
+| 1 | 200 | JSON | Producto existente |
+| 3 | 200 | JSON | Producto existente |
+| 4 | 200 | JSON | Producto existente |
+| 5 | 200 | JSON | Producto existente |
+| 6 | 200 | JSON | Producto existente |
+| 7 | 200 | JSON | Producto con valores limite |
+| 999999 | 404 | JSON | Producto inexistente |
+| 2147483647 | 404 | JSON | ID maximo valido sin registro |
+| 0 | 400 | JSON | Inferior al minimo |
+| 2147483648 | 400 | JSON | Superior al maximo |
+| 99999999999999999999 | 400 | JSON | ID extremadamente grande |
+| -1 | 404 | HTML | Formato rechazado por el router |
+| abc | 404 | HTML | Formato rechazado por el router |
+| 1.5 | 404 | HTML | Formato rechazado por el router |
+| 001 | 200 | JSON | Convertido al entero 1 |
+
+Los resultados de productos existentes e inexistentes
+corresponden a los datos del entorno de desarrollo
+utilizado durante las pruebas.
+
+Los identificadores negativos, alfabeticos y decimales
+son rechazados por el convertidor entero de Flask.
+
+En estos casos, el router devuelve HTTP 404 en HTML,
+sin ejecutar el resource individual.
+
+#### Implementacion tecnica
+
+La consulta individual utiliza los siguientes componentes:
+
+- Resource: ProductoDetailResource.
+- Modelo SQLAlchemy: Producto.
+- Schema de respuesta: ProductoResponse.
+- Ruta Flask: `/api/productos/<int:id>`.
+- Constante de rango: MAX_POSTGRES_INTEGER.
+
+La constante MAX_POSTGRES_INTEGER se reutiliza
+desde schemas.producto y tiene el valor 2147483647.
+
+La validacion del rango se realiza antes de ejecutar
+la busqueda por clave primaria.
+
+~~~python
+producto = db.session.get(Producto, id)
+~~~
+
+Si el producto no existe, se devuelve HTTP 404.
+
+Si existe, se utiliza ProductoResponse para
+serializar la instancia del modelo SQLAlchemy.
+
+~~~python
+ProductoResponse.model_validate(
+    producto, from_attributes=True
+).model_dump(mode="json")
+~~~
+
+Esta serializacion conserva la precision decimal,
+los valores null y los identificadores enteros.
+
+El endpoint es de solo lectura y no realiza
+operaciones de creacion, actualizacion o eliminacion.
+
+#### Metodos HTTP permitidos
+
+Actualmente, la ruta individual admite:
+
+- GET.
+- HEAD.
+- OPTIONS.
+
+Una solicitud POST a la ruta individual devuelve
+HTTP 405 METHOD NOT ALLOWED.
+
+~~~json
+{
+    "message": "The method is not allowed for the requested URL."
+}
+~~~
+
+La cabecera Allow contiene GET, HEAD y OPTIONS.
+
+Las operaciones de actualizacion y eliminacion
+se implementaran en etapas posteriores.
+
 ### POST /api/productos
 
 Registra un nuevo producto asociado a una categoría
@@ -1974,6 +2148,301 @@ las solicitudes inválidas y las pruebas de regresión.
   el resource ni las dependencias.
 - No se requirieron migraciones de base de datos.
 
+### Pruebas de consulta individual de productos
+
+Durante la ampliacion CRUD del modulo de productos
+se ejecutaron 27 pruebas funcionales y de regresion
+para verificar el endpoint individual por ID.
+
+#### Resumen general de resultados
+
+| Tipo de prueba | Ejecutadas | Superadas | Fallidas |
+|---|---:|---:|---:|
+| HTTP | 15 | 15 | 0 |
+| Regresion | 12 | 12 | 0 |
+| Total | 27 | 27 | 0 |
+
+Resumen:
+
+- Pruebas ejecutadas: 27.
+- Pruebas superadas: 27.
+- Pruebas fallidas: 0.
+- Porcentaje de exito: 100 %.
+
+#### Distribucion de pruebas HTTP
+
+| Grupo | Descripcion | Ejecutadas | Superadas |
+|---|---|---:|---:|
+| A | Productos existentes | 6 | 6 |
+| B | Productos inexistentes | 2 | 2 |
+| C | Identificadores fuera del rango | 3 | 3 |
+| D | Formatos del identificador | 4 | 4 |
+| Total | | 15 | 15 |
+
+#### Resultados individuales de pruebas HTTP
+
+| Prueba | Identificador | HTTP esperado | HTTP obtenido | Resultado |
+|---|---|---:|---:|---|
+| A1 | 1 | 200 | 200 | Superada |
+| A2 | 3 | 200 | 200 | Superada |
+| A3 | 4 | 200 | 200 | Superada |
+| A4 | 5 | 200 | 200 | Superada |
+| A5 | 6 | 200 | 200 | Superada |
+| A6 | 7 | 200 | 200 | Superada |
+| B1 | 999999 | 404 | 404 | Superada |
+| B2 | 2147483647 | 404 | 404 | Superada |
+| C1 | 0 | 400 | 400 | Superada |
+| C2 | 2147483648 | 400 | 400 | Superada |
+| C3 | 99999999999999999999 | 400 | 400 | Superada |
+| D1 | -1 | 404 | 404 | Superada |
+| D2 | abc | 404 | 404 | Superada |
+| D3 | 1.5 | 404 | 404 | Superada |
+| D4 | 001 | 200 | 200 | Superada |
+
+#### Distribucion de respuestas HTTP
+
+| Codigo HTTP | Esperadas | Obtenidas |
+|---|---:|---:|
+| 200 OK | 7 | 7 |
+| 400 Bad Request | 3 | 3 |
+| 404 Not Found | 5 | 5 |
+| 500 Internal Server Error | 0 | 0 |
+| Total | 15 | 15 |
+
+Las respuestas HTTP 400 y 404 corresponden
+a casos negativos esperados y no representan
+pruebas fallidas.
+
+#### Distribucion de pruebas de regresion
+
+| Grupo | Descripcion | Ejecutadas | Superadas |
+|---|---|---:|---:|
+| R-A | Operaciones existentes | 6 | 6 |
+| R-B | Proteccion de consultas mediante mocks | 3 | 3 |
+| R-C | Integridad y consistencia | 3 | 3 |
+| Total | | 12 | 12 |
+
+#### Resultados individuales de regresion
+
+| Prueba | Descripcion | Resultado obtenido | Estado |
+|---|---|---|---|
+| R1 | Listar productos | HTTP 200, seis productos | Superada |
+| R2 | Codigo duplicado | HTTP 409 | Superada |
+| R3 | Datos invalidos | HTTP 400, tres errores | Superada |
+| R4 | Listar categorias | HTTP 200, seis categorias | Superada |
+| R5 | Listar proveedores | HTTP 200, cinco proveedores | Superada |
+| R6 | Listar usuarios | HTTP 200, cuatro usuarios | Superada |
+| R7 | Identificador cero | HTTP 400, cero llamadas a get | Superada |
+| R8 | Identificador superior al maximo | HTTP 400, cero llamadas a get | Superada |
+| R9 | Identificador extremadamente grande | HTTP 400, cero llamadas a get | Superada |
+| R10 | Integridad de respuestas | Cuatro coincidencias exactas | Superada |
+| R11 | POST en ruta individual | HTTP 405 | Superada |
+| R12 | Consistencia listado-detalle | Seis coincidencias exactas | Superada |
+
+#### Regresion de validaciones existentes
+
+La prueba R2 confirmo que el codigo duplicado
+CONT-001 sigue siendo rechazado con HTTP 409.
+
+La prueba R3 confirmo la validacion de tres campos:
+
+| Campo | Error de Pydantic |
+|---|---|
+| nombre | string_too_short |
+| precio | greater_than_equal |
+| stock | greater_than_equal |
+
+La respuesta HTTP 400 conserva la serializacion
+correcta de los errores mediante:
+
+~~~python
+json.loads(e.json())
+~~~
+
+El contexto del error de precio conserva el
+limite decimal como string, mientras que el
+contexto de stock conserva el limite como entero.
+
+No se produjeron errores HTTP 500.
+
+#### Proteccion de consultas mediante mocks
+
+Las pruebas R7, R8 y R9 utilizaron Flask Test Client
+y unittest.mock.patch.object para interceptar
+temporalmente db.session.get.
+
+El mock fue configurado para generar AssertionError
+si el metodo era llamado.
+
+Las tres pruebas verificaron:
+
+- Codigo HTTP 400.
+- Respuesta JSON.
+- Mensaje exacto de validacion del identificador.
+- Cero llamadas a db.session.get.
+
+~~~python
+consulta_mock.assert_not_called()
+~~~
+
+| Prueba | Identificador | Llamadas a db.session.get |
+|---|---|---:|
+| R7 | 0 | 0 |
+| R8 | 2147483648 | 0 |
+| R9 | 99999999999999999999 | 0 |
+
+La comprobacion demuestra que el metodo interceptado
+no fue ejecutado para estos identificadores.
+
+No constituye una auditoria de todas las posibles
+operaciones SQL de la aplicacion.
+
+#### Integridad de respuestas: R10
+
+Se verificaron los productos con identificadores
+4, 5, 6 y 7 mediante comparaciones exactas
+de diccionarios JSON.
+
+| ID | Campos JSON | Precio | Stock | Coincidencia |
+|---:|---:|---|---:|---|
+| 4 | 9 | 125.50 | 15 | Exacta |
+| 5 | 9 | 25.50 | 0 | Exacta |
+| 6 | 9 | 0.00 | 0 | Exacta |
+| 7 | 9 | 99999999.99 | 2147483647 | Exacta |
+
+Los precios se verificaron como strings y se
+compararon mediante Decimal.
+
+Los campos id, stock, categoria_id y proveedor_id
+se verificaron como enteros.
+
+Los productos 5 y 6 conservaron los campos
+descripcion e imagen_url con valor null.
+
+Tambien conservaron el stock cero.
+
+##### Valores limite del producto ID 7
+
+| Campo | Valor esperado | Valor obtenido |
+|---|---:|---:|
+| Longitud nombre | 150 | 150 |
+| Longitud codigo | 50 | 50 |
+| Longitud descripcion | 500 | 500 |
+| Longitud imagen_url | 500 | 500 |
+| Precio | 99999999.99 | 99999999.99 |
+| Stock | 2147483647 | 2147483647 |
+
+Se verificaron las longitudes y el contenido
+exacto de los campos mediante assertions.
+
+Resumen de R10:
+
+- Productos verificados: 4.
+- Coincidencias exactas: 4.
+- Diferencias: 0.
+- Precision decimal conservada.
+- Campos opcionales correctos.
+- Valores limite correctos.
+
+R10 se contabiliza como una sola prueba de
+regresion, aunque realiza cuatro solicitudes.
+
+#### Restriccion de metodos HTTP: R11
+
+Se envio una solicitud POST al endpoint:
+
+~~~text
+/api/productos/1
+~~~
+
+Resultado obtenido:
+
+~~~http
+HTTP/1.1 405 METHOD NOT ALLOWED
+Content-Type: application/json
+Allow: GET, HEAD, OPTIONS
+~~~
+
+Respuesta JSON:
+
+~~~json
+{
+    "message": "The method is not allowed for the requested URL."
+}
+~~~
+
+La prueba confirma el rechazo del metodo POST
+en el endpoint individual.
+
+La cabecera Allow confirma los metodos
+GET, HEAD y OPTIONS disponibles.
+
+#### Consistencia entre listado y detalle: R12
+
+Se recupero el listado general de productos
+y se consulto individualmente cada identificador.
+
+Identificadores esperados y obtenidos:
+
+~~~text
+[1, 3, 4, 5, 6, 7]
+~~~
+
+| Producto ID | HTTP detalle | Campos listado | Campos detalle | Coincidencia |
+|---:|---:|---:|---:|---|
+| 1 | 200 | 9 | 9 | Exacta |
+| 3 | 200 | 9 | 9 | Exacta |
+| 4 | 200 | 9 | 9 | Exacta |
+| 5 | 200 | 9 | 9 | Exacta |
+| 6 | 200 | 9 | 9 | Exacta |
+| 7 | 200 | 9 | 9 | Exacta |
+
+Resumen de R12:
+
+- Productos esperados: 6.
+- Productos recuperados: 6.
+- Coincidencias exactas: 6.
+- Diferencias: 0.
+- Consistencia listado-detalle verificada.
+- Cantidad de productos conservada.
+
+No se observaron productos adicionales despues
+de las solicitudes POST rechazadas.
+
+R12 se contabiliza como una sola prueba de
+regresion, aunque realiza siete solicitudes:
+una al listado y seis a los detalles.
+
+#### Estado de registros durante las pruebas
+
+| Modulo | Registros recuperados |
+|---|---:|
+| Categorias | 6 |
+| Proveedores | 5 |
+| Productos | 6 |
+| Usuarios | 4 |
+| Total | 21 |
+
+Los resultados corresponden a los datos
+existentes en el entorno de desarrollo.
+
+#### Alcance y limitaciones de las pruebas
+
+- Las 27 pruebas fueron superadas.
+- No se observaron errores HTTP 500.
+- No se observaron nuevos registros de productos.
+- No se repitio una creacion exitosa de productos.
+- No se modificaron modelos ni schemas.
+- No se agregaron dependencias.
+- No se requirieron migraciones.
+- No se verificaron conflictos reales de concurrencia.
+- Los errores del router en HTML y los errores
+  JSON del resource no se han unificado.
+- Los scripts ejecutados no constituyen todavia
+  una suite permanente de pruebas automatizadas.
+- El porcentaje de exito de las pruebas no
+  representa una medicion de cobertura de codigo.
+
 ## 6. Usuarios
 
 ### GET /api/users
@@ -2222,7 +2691,16 @@ y deben reemplazarse por los valores reales.
 - [x] Verificar la proteccion del metodo de consulta por ID de proveedores.
 - [x] Verificar la consistencia entre listado y detalle de proveedores.
 - [x] Verificar el rechazo de POST en el endpoint individual de proveedores.
-- [ ] Implementar consulta individual de productos por ID.
+- [x] Implementar consulta individual de productos por ID.
+- [x] Implementar ProductoDetailResource.
+- [x] Registrar la ruta individual de productos.
+- [x] Validar el rango de identificadores de productos.
+- [x] Verificar los formatos del identificador en Flask para productos.
+- [x] Verificar las 15 pruebas HTTP de consulta individual de productos.
+- [x] Verificar las 12 pruebas de regresion de consulta individual de productos.
+- [x] Verificar la proteccion del metodo de consulta por ID de productos.
+- [x] Verificar la consistencia entre listado y detalle de productos.
+- [x] Verificar el rechazo de POST en el endpoint individual de productos.
 - [ ] Implementar consulta individual de usuarios por ID.
 - [ ] Implementar actualización de registros.
 - [ ] Implementar eliminación de registros.
@@ -2355,18 +2833,19 @@ y la limpieza controlada de los datos de prueba.
 |---|---:|---:|---:|
 | Consulta individual de categorías | 15 | 12 | 27 |
 | Consulta individual de proveedores | 14 | 12 | 26 |
-| Total | 29 | 24 | 53 |
+| Consulta individual de productos | 15 | 12 | 27 |
+| Total | 44 | 36 | 80 |
 
 Resumen de resultados:
 
-- Pruebas ejecutadas: 53.
-- Pruebas superadas: 53.
+- Pruebas ejecutadas: 80.
+- Pruebas superadas: 80.
 - Pruebas fallidas: 0.
 - Porcentaje de éxito: 100 %.
 
 Este balance corresponde a la implementación
-de las consultas individuales de categorías
-y proveedores por ID.
+de las consultas individuales de categorías,
+proveedores y productos por ID.
 
 ### Balance general acumulado
 
@@ -2378,12 +2857,13 @@ y proveedores por ID.
 | Fortalecimiento de categorías | 24 | 16 | 8 | 48 |
 | Consulta individual de categorías | 0 | 15 | 12 | 27 |
 | Consulta individual de proveedores | 0 | 14 | 12 | 26 |
-| Total | 149 | 87 | 55 | 291 |
+| Consulta individual de productos | 0 | 15 | 12 | 27 |
+| Total | 149 | 102 | 67 | 318 |
 
 Resumen general:
 
-- Pruebas ejecutadas: 291.
-- Pruebas superadas: 291.
+- Pruebas ejecutadas: 318.
+- Pruebas superadas: 318.
 - Pruebas fallidas: 0.
 - Porcentaje de éxito: 100 %.
 

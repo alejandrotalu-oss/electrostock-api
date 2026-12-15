@@ -9,7 +9,11 @@ from db import db
 from models.producto import Producto
 from models.categoria import Categoria
 from models.proveedor import Proveedor
-from schemas.producto import ProductoCreate, ProductoResponse
+from schemas.producto import (
+    ProductoCreate,
+    ProductoResponse,
+    MAX_POSTGRES_INTEGER
+)
 
 class ProductoResource(Resource):
     def get(self):
@@ -76,3 +80,22 @@ class ProductoResource(Resource):
         return ProductoResponse.model_validate(
             producto, from_attributes=True
         ).model_dump(mode="json"), 201
+
+
+class ProductoDetailResource(Resource):
+    def get(self, id):
+        if not 1 <= id <= MAX_POSTGRES_INTEGER:
+            return {
+                "msg": "El ID debe estar entre 1 y 2147483647"
+            }, 400
+
+        producto = db.session.get(Producto, id)
+
+        if producto is None:
+            return {
+                "msg": "El producto no existe"
+            }, 404
+
+        return ProductoResponse.model_validate(
+            producto, from_attributes=True
+        ).model_dump(mode="json"), 200

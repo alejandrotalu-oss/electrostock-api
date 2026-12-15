@@ -7,7 +7,8 @@ from resources import (
     CategoriaDetailResource,
     ProveedorResource,
     ProveedorDetailResource,
-    ProductoResource
+    ProductoResource,
+    ProductoDetailResource
 )
 
 
@@ -24,3 +25,7 @@ def register_routes(api: Api):
         "/api/proveedores/<int:id>"
     )
     api.add_resource(ProductoResource, "/api/productos")
+    api.add_resource(
+        ProductoDetailResource,
+        "/api/productos/<int:id>"
+    )

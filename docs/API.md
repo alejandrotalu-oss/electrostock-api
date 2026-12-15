@@ -143,9 +143,11 @@ Respuesta esperada: HTTP 201 Created.
 Errores contemplados:
 
 - 400: Datos inválidos.
+- 409: El RUC del proveedor ya existe.
 
-El resource todavía no implementa un manejo explícito
-de conflictos de integridad ni de RUC duplicados.
+El resource implementa el manejo de conflictos de
+integridad mediante IntegrityError y ejecuta un rollback
+de la sesión cuando ocurre un error de base de datos.
 
 ## 5. Productos
 
@@ -351,7 +353,7 @@ y deben reemplazarse por los valores reales.
 - [ ] Implementar filtros y paginación.
 - [ ] Mejorar la validación de correos electrónicos.
 - [ ] Validar el formato de las URL de imágenes.
-- [ ] Revisar el manejo de integridad en proveedores.
+- [x] Revisar el manejo de integridad en proveedores.
 - [ ] Verificar la serialización de usuarios.
 - [ ] Implementar autenticación y autorización.
 - [ ] Implementar pruebas automatizadas.

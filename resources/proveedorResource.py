@@ -1,10 +1,13 @@
+
 from flask import request
 from flask_restful import Resource
 from pydantic import ValidationError
+from sqlalchemy.exc import IntegrityError
 
 from db import db
 from models.proveedor import Proveedor
 from schemas.proveedor import ProveedorCreate, ProveedorResponse
+
 
 class ProveedorResource(Resource):
     def get(self):
@@ -28,12 +31,32 @@ class ProveedorResource(Resource):
                 "errores": e.errors()
             }, 400
 
+        if Proveedor.query.filter_by(ruc=data.ruc).first():
+            return {
+                "msg": "El RUC del proveedor ya existe"
+            }, 409
+
         proveedor = Proveedor(
             **data.model_dump()
         )
 
-        db.session.add(proveedor)
-        db.session.commit()
+        try:
+            db.session.add(proveedor)
+            db.session.commit()
+        except IntegrityError as e:
+            db.session.rollback()
+
+            if getattr(
+                getattr(e.orig, "diag", None),
+                "constraint_name", None
+            ) == "proveedores_ruc_key":
+                return {
+                    "msg": "El RUC del proveedor ya existe"
+                }, 409
+
+            return {
+                "msg": "Conflicto de integridad en la base de datos"
+            }, 409
 
         return ProveedorResponse.model_validate(
             proveedor, from_attributes=True

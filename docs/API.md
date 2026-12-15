@@ -235,13 +235,14 @@ un IntegrityError durante el registro del producto.
 Nota: el campo precio utiliza Decimal y se serializa
 como una cadena de texto mediante Pydantic en modo JSON.
 
+
 ## 6. Usuarios
 
 ### GET /api/users
 
 Devuelve la lista de usuarios registrados.
 
-Respuesta prevista: HTTP 200 OK.
+Respuesta esperada: HTTP 200 OK.
 
 ```json
 [
@@ -253,14 +254,22 @@ Respuesta prevista: HTTP 200 OK.
 ]
 ```
 
+Si no existen usuarios registrados, devuelve una
+lista vacía con código HTTP 200 OK.
+
 ### POST /api/users
 
 Registra un nuevo usuario.
 
-| Campo | Tipo | Obligatorio |
-|---|---|---|
-| username | string | Sí |
-| email | string | Sí |
+| Campo | Tipo | Obligatorio | Restricciones en base de datos |
+|---|---|---|---|
+| username | string | Sí | Único, máximo 80 caracteres |
+| email | string | Sí | Único, máximo 120 caracteres |
+
+Actualmente, Pydantic valida la presencia y el tipo
+de los campos. La validación de campos vacíos,
+longitudes máximas y formato del correo electrónico
+está pendiente de implementación en el schema.
 
 Cuerpo de la solicitud:
 
@@ -271,7 +280,7 @@ Cuerpo de la solicitud:
 }
 ```
 
-Respuesta prevista: HTTP 201 Created.
+Respuesta esperada: HTTP 201 Created.
 
 ```json
 {
@@ -283,16 +292,40 @@ Respuesta prevista: HTTP 201 Created.
 
 Errores contemplados:
 
-- 400: Datos inválidos.
-- 409: El nombre de usuario ya existe.
-- 409: El correo ya existe.
+| Código | Mensaje |
+|---|---|
+| 400 | Datos inválidos |
+| 409 | El nombre de usuario ya existe |
+| 409 | El correo ya existe |
+| 409 | Conflicto de integridad en la base de datos |
 
-Este resource procede del boilerplate original.
-Su serialización con modelos SQLAlchemy está pendiente
-de verificación mediante pruebas HTTP.
+El resource verifica previamente la existencia del
+nombre de usuario y del correo electrónico para
+evitar registros duplicados.
+
+También captura excepciones IntegrityError y ejecuta
+un rollback de la sesión ante conflictos de integridad
+durante el registro.
+
+La serialización de los modelos SQLAlchemy se realiza
+mediante Pydantic utilizando from_attributes=True
+y model_dump(mode="json").
+
+Los errores de validación de Pydantic se convierten
+a estructuras compatibles con JSON.
+
+Se verificaron mediante pruebas HTTP las operaciones
+GET y POST, los controles de duplicados y la validación
+de campos obligatorios.
+
+El manejo de IntegrityError y rollback fue verificado
+mediante una prueba controlada con unittest.mock.
+Las pruebas de conflictos reales de integridad y
+concurrencia en PostgreSQL quedan pendientes.
 
 El registro de usuarios no constituye por sí mismo
 un sistema de autenticación.
+
 
 ## 7. Manejo de errores
 
@@ -345,6 +378,7 @@ Para registrar productos correctamente:
 Los identificadores de los ejemplos son ilustrativos
 y deben reemplazarse por los valores reales.
 
+
 ## 9. Mejoras pendientes
 
 - [ ] Implementar consultas individuales por ID.
@@ -352,12 +386,18 @@ y deben reemplazarse por los valores reales.
 - [ ] Implementar eliminación de registros.
 - [ ] Implementar filtros y paginación.
 - [ ] Mejorar la validación de correos electrónicos.
+- [ ] Validar campos vacíos y longitudes máximas en usuarios.
 - [ ] Validar el formato de las URL de imágenes.
 - [x] Revisar el manejo de integridad en proveedores.
-- [ ] Verificar la serialización de usuarios.
+- [x] Verificar la serialización de usuarios.
+- [x] Implementar el manejo de integridad y rollback en usuarios.
+- [x] Verificar el manejo de IntegrityError simulado en usuarios.
+- [ ] Verificar conflictos reales de integridad y concurrencia.
 - [ ] Implementar autenticación y autorización.
 - [ ] Implementar pruebas automatizadas.
 - [ ] Integrar la API con el frontend.
+
+
 
 ## 10. Alcance de la documentación
 

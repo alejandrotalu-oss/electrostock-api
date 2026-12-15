@@ -1,4 +1,6 @@
 
+import json
+
 from flask import request
 from flask_restful import Resource
 from pydantic import ValidationError
@@ -28,7 +30,7 @@ class ProveedorResource(Resource):
         except ValidationError as e:
             return {
                 "msg": "Datos inválidos",
-                "errores": e.errors()
+                "errores": json.loads(e.json())
             }, 400
 
         if Proveedor.query.filter_by(ruc=data.ruc).first():

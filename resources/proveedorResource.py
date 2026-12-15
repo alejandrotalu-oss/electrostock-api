@@ -11,6 +11,9 @@ from models.proveedor import Proveedor
 from schemas.proveedor import ProveedorCreate, ProveedorResponse
 
 
+MAX_POSTGRES_INTEGER = 2_147_483_647
+
+
 class ProveedorResource(Resource):
     def get(self):
         proveedores = Proveedor.query.all()
@@ -63,3 +66,22 @@ class ProveedorResource(Resource):
         return ProveedorResponse.model_validate(
             proveedor, from_attributes=True
         ).model_dump(mode="json"), 201
+
+
+class ProveedorDetailResource(Resource):
+    def get(self, id):
+        if not 1 <= id <= MAX_POSTGRES_INTEGER:
+            return {
+                "msg": "El ID debe estar entre 1 y 2147483647"
+            }, 400
+
+        proveedor = db.session.get(Proveedor, id)
+
+        if proveedor is None:
+            return {
+                "msg": "El proveedor no existe"
+            }, 404
+
+        return ProveedorResponse.model_validate(
+            proveedor, from_attributes=True
+        ).model_dump(mode="json"), 200

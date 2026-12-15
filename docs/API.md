@@ -92,6 +92,7 @@ en requirements.txt ni migraciones de base de datos.
 | POST | /api/productos | Crear producto |
 | GET | /api/proveedores | Listar proveedores |
 | POST | /api/proveedores | Crear proveedor |
+| GET | /api/proveedores/{id} | Consultar proveedor por ID |
 | GET | /api/users | Listar usuarios |
 | POST | /api/users | Crear usuario |
 
@@ -801,6 +802,161 @@ Respuesta esperada: HTTP 200 OK.
 Si no existen proveedores registrados, devuelve una
 lista vacía con código HTTP 200 OK.
 
+### GET /api/proveedores/{id}
+
+Permite consultar un proveedor especifico mediante su
+identificador unico.
+
+#### Parametros de ruta
+
+| Parametro | Tipo | Obligatorio | Descripcion |
+|---|---|---|---|
+| id | Integer | Si | Identificador unico del proveedor |
+
+El identificador debe encontrarse entre 1 y 2147483647.
+
+No requiere cuerpo JSON en la solicitud.
+
+#### Ejemplo de solicitud
+
+~~~http
+GET /api/proveedores/1
+~~~
+
+Ejemplo utilizando curl:
+
+~~~bash
+curl -i http://127.0.0.1:5000/api/proveedores/1
+~~~
+
+#### Respuesta exitosa
+
+Codigo HTTP: **200 OK**
+
+~~~json
+{
+    "id": 1,
+    "nombre": "Electro Industrial",
+    "ruc": "20123456789",
+    "telefono": "987654321",
+    "email": "ventas@example.com",
+    "direccion": "Arequipa, Peru"
+}
+~~~
+
+La respuesta contiene un objeto JSON individual,
+no una lista de proveedores.
+
+Los campos opcionales telefono, email y direccion
+pueden contener valores nulos.
+
+El RUC se devuelve como una cadena de texto.
+
+#### Respuestas HTTP
+
+| Codigo | Descripcion |
+|---|---|
+| 200 OK | Proveedor encontrado correctamente |
+| 400 Bad Request | Identificador fuera del rango permitido |
+| 404 Not Found | Proveedor inexistente o ruta incompatible |
+| 405 Method Not Allowed | Metodo HTTP no permitido |
+
+#### Proveedor inexistente
+
+Si el identificador es valido pero no corresponde
+a un proveedor registrado, se devuelve HTTP 404.
+
+~~~json
+{
+    "msg": "El proveedor no existe"
+}
+~~~
+
+Ejemplo:
+
+~~~bash
+curl -i http://127.0.0.1:5000/api/proveedores/999999
+~~~
+
+#### Identificador fuera del rango permitido
+
+Si el identificador es cero o supera el valor
+2147483647, se devuelve HTTP 400.
+
+~~~json
+{
+    "msg": "El ID debe estar entre 1 y 2147483647"
+}
+~~~
+
+Ejemplo:
+
+~~~bash
+curl -i http://127.0.0.1:5000/api/proveedores/2147483648
+~~~
+
+#### Comportamiento de los identificadores
+
+| Identificador | HTTP | Comportamiento |
+|---|---|---|
+| 1 | 200 | Proveedor existente |
+| 2 | 200 | Proveedor existente |
+| 5 | 200 | Proveedor con datos normalizados |
+| 6 | 200 | Proveedor con campos opcionales omitidos |
+| 7 | 200 | Proveedor con campos opcionales nulos |
+| 999999 | 404 | Proveedor inexistente |
+| 2147483647 | 404 | Limite permitido sin registro asociado |
+| 0 | 400 | Identificador inferior al minimo |
+| 2147483648 | 400 | Identificador superior al maximo |
+| 99999999999999999999 | 400 | Identificador fuera del rango |
+| -1 | 404 | Formato rechazado por Flask |
+| abc | 404 | Formato rechazado por Flask |
+| 1.5 | 404 | Formato rechazado por Flask |
+| 001 | 200 | Convertido al identificador entero 1 |
+
+Los identificadores negativos, alfabeticos y decimales
+son rechazados durante el enrutamiento de Flask.
+
+Actualmente, estos errores de enrutamiento pueden
+devolver una respuesta HTML en lugar de JSON.
+
+#### Detalles tecnicos de implementacion
+
+- Resource: `ProveedorDetailResource`.
+- Modelo SQLAlchemy: `Proveedor`.
+- Schema de respuesta: `ProveedorResponse`.
+- Ruta Flask: `/api/proveedores/<int:id>`.
+- Consulta por clave primaria: `db.session.get(Proveedor, id)`.
+- Validacion previa del rango del identificador.
+- Limite superior compatible con INTEGER de PostgreSQL.
+- Serializacion mediante `model_validate()` con
+  `from_attributes=True`.
+- Conversion de respuesta mediante `model_dump(mode="json")`.
+- Conservacion de los campos opcionales nulos.
+- Conservacion de los datos previamente normalizados.
+- Operacion de solo lectura.
+- Consistencia entre listado general y consulta individual.
+
+La validacion del rango se realiza antes de invocar
+el metodo `db.session.get()`.
+
+#### Metodos HTTP permitidos
+
+La ruta individual admite GET y los metodos HEAD
+y OPTIONS proporcionados por Flask.
+
+Una solicitud POST dirigida a esta ruta devuelve
+HTTP 405 Method Not Allowed.
+
+~~~json
+{
+    "message": "The method is not allowed for the requested URL."
+}
+~~~
+
+Los metodos de actualizacion y eliminacion individual
+se implementaran en etapas posteriores.
+
 ### POST /api/proveedores
 
 Registra un nuevo proveedor.
@@ -1054,6 +1210,260 @@ ni modificaciones observables en los existentes.
 - No se modificó el modelo SQLAlchemy, por lo que
   esta etapa no requiere migraciones de base de datos.
 
+
+### Pruebas de consulta individual de proveedores
+
+Durante la implementacion del endpoint individual
+de proveedores se ejecutaron 26 pruebas funcionales
+y de regresion en el entorno de desarrollo.
+
+#### Resumen de resultados
+
+| Tipo de prueba | Ejecutadas | Superadas | Fallidas |
+|---|---:|---:|---:|
+| Pruebas HTTP | 14 | 14 | 0 |
+| Pruebas de regresion | 12 | 12 | 0 |
+| Total | 26 | 26 | 0 |
+
+Porcentaje de pruebas superadas: **100 %**.
+
+#### Pruebas HTTP
+
+| Grupo | Descripcion | Superadas |
+|---|---|---:|
+| A | Proveedores existentes | 5/5 |
+| B | Proveedores inexistentes | 2/2 |
+| C | Identificadores fuera del rango | 3/3 |
+| D | Formatos y conversion del identificador | 4/4 |
+| Total | | 14/14 |
+
+##### Grupo A - Proveedores existentes
+
+| Prueba | Identificador | HTTP esperado | HTTP obtenido |
+|---|---:|---:|---:|
+| 1 | 1 | 200 | 200 |
+| 2 | 2 | 200 | 200 |
+| 3 | 5 | 200 | 200 |
+| 4 | 6 | 200 | 200 |
+| 5 | 7 | 200 | 200 |
+
+Se verifico la recuperacion de los cinco proveedores
+existentes y la conservacion de sus datos.
+
+##### Grupo B - Proveedores inexistentes
+
+| Prueba | Identificador | HTTP esperado | HTTP obtenido |
+|---|---:|---:|---:|
+| 6 | 999999 | 404 | 404 |
+| 7 | 2147483647 | 404 | 404 |
+
+Ambas respuestas contienen el mensaje:
+
+~~~json
+{
+    "msg": "El proveedor no existe"
+}
+~~~
+
+##### Grupo C - Identificadores fuera del rango
+
+| Prueba | Identificador | HTTP esperado | HTTP obtenido |
+|---|---:|---:|---:|
+| 8 | 0 | 400 | 400 |
+| 9 | 2147483648 | 400 | 400 |
+| 10 | 99999999999999999999 | 400 | 400 |
+
+Las tres respuestas contienen el mensaje:
+
+~~~json
+{
+    "msg": "El ID debe estar entre 1 y 2147483647"
+}
+~~~
+
+##### Grupo D - Formatos y conversion
+
+| Prueba | Identificador | HTTP esperado | HTTP obtenido |
+|---|---|---:|---:|
+| 11 | -1 | 404 | 404 |
+| 12 | abc | 404 | 404 |
+| 13 | 1.5 | 404 | 404 |
+| 14 | 001 | 200 | 200 |
+
+Los tres formatos incompatibles fueron rechazados
+durante el enrutamiento de Flask mediante respuestas
+HTML con codigo HTTP 404.
+
+El identificador 001 fue convertido al entero 1
+y devolvio los datos de Electro Industrial.
+
+#### Distribucion de respuestas HTTP
+
+| Codigo HTTP | Cantidad |
+|---|---:|
+| 200 OK | 6 |
+| 400 Bad Request | 3 |
+| 404 Not Found | 5 |
+| 500 Internal Server Error | 0 |
+| Total | 14 |
+
+Las respuestas 400 y 404 corresponden a resultados
+esperados de las pruebas negativas.
+
+#### Pruebas de regresion
+
+| Grupo | Descripcion | Superadas |
+|---|---|---:|
+| R-A | Conservacion de funcionalidades existentes | 6/6 |
+| R-B | Proteccion del metodo de consulta | 3/3 |
+| R-C | Serializacion, metodos HTTP y consistencia | 3/3 |
+| Total | | 12/12 |
+
+##### Grupo R-A - Funcionalidades existentes
+
+| Prueba | Descripcion | HTTP obtenido | Resultado |
+|---|---|---:|---|
+| R1 | Listado general de proveedores | 200 | Superada |
+| R2 | Registro con RUC duplicado | 409 | Superada |
+| R3 | Registro con nombre invalido | 400 | Superada |
+| R4 | Listado general de categorias | 200 | Superada |
+| R5 | Listado general de productos | 200 | Superada |
+| R6 | Listado general de usuarios | 200 | Superada |
+
+La proteccion contra RUC duplicados y la validacion
+de nombres vacios continuaron funcionando.
+
+Los listados generales recuperaron los registros
+esperados de cada modulo.
+
+##### Grupo R-B - Proteccion del metodo de consulta
+
+Se utilizo `app.test_client()` junto con
+`unittest.mock.patch.object()` para sustituir
+temporalmente el metodo `db.session.get()`.
+
+| Prueba | Identificador | HTTP obtenido | Llamadas a get |
+|---|---:|---:|---:|
+| R7 | 0 | 400 | 0 |
+| R8 | 2147483648 | 400 | 0 |
+| R9 | 99999999999999999999 | 400 | 0 |
+
+En los tres casos se verificaron:
+
+- Codigo HTTP 400.
+- Respuesta en formato JSON.
+- Mensaje exacto de identificador fuera del rango.
+- Ausencia de llamadas a `db.session.get()`.
+
+Se utilizo `assert_not_called()` para confirmar
+que el metodo protegido no fue invocado.
+
+El metodo original se restaura al finalizar
+cada contexto de simulacion.
+
+Estas pruebas verifican especificamente la ausencia
+de llamadas a `db.session.get()`, no la ausencia
+absoluta de cualquier operacion SQL.
+
+##### Grupo R-C - Serializacion y consistencia
+
+| Prueba | Descripcion | Resultado |
+|---|---|---|
+| R10 | Serializacion de campos normalizados y opcionales | Superada |
+| R11 | Rechazo de POST en la ruta individual | Superada |
+| R12 | Consistencia entre listado y detalle | Superada |
+
+###### R10 - Serializacion
+
+Se verificaron los proveedores con ID 5, 6 y 7.
+
+| Caracteristica | Resultado |
+|---|---|
+| Proveedores verificados | 3/3 |
+| Respuestas HTTP | 200 OK |
+| Campos por proveedor | 6 |
+| Tipo del identificador | Integer |
+| Tipo del RUC | String |
+| Longitud del RUC | 11 caracteres |
+| Datos normalizados | Conservados |
+| Campos opcionales nulos | Conservados |
+| Contenido JSON exacto | Correcto |
+
+###### R11 - Metodo POST no permitido
+
+Se ejecuto una solicitud POST sobre la ruta
+individual `/api/proveedores/1`.
+
+Resultado obtenido:
+
+~~~text
+HTTP/1.1 405 METHOD NOT ALLOWED
+Content-Type: application/json
+Allow: OPTIONS, GET, HEAD
+~~~
+
+Respuesta:
+
+~~~json
+{
+    "message": "The method is not allowed for the requested URL."
+}
+~~~
+
+Se confirmo que la ruta individual rechaza POST.
+
+###### R12 - Consistencia entre listado y detalle
+
+Se recupero el listado general de proveedores
+y se comparo cada objeto JSON con su respuesta
+individual correspondiente.
+
+| Identificador | Proveedor | Resultado |
+|---|---|---|
+| 1 | Electro Industrial | Identico |
+| 2 | Automatizacion Industrial | Identico |
+| 5 | Proveedor Validado SAC | Identico |
+| 6 | Proveedor Minimo SAC | Identico |
+| 7 | Proveedor Opcional SAC | Identico |
+
+Resultados:
+
+- Proveedores esperados: 5.
+- Proveedores encontrados: 5.
+- Coincidencias exactas: 5.
+- Diferencias: 0.
+- Nuevos registros observados: 0.
+
+Las pruebas R10 y R12 incluyen multiples solicitudes
+internas, pero cada bloque se contabiliza como
+un unico caso de regresion.
+
+#### Estado de los registros
+
+| Modulo | Registros recuperados |
+|---|---:|
+| Proveedores | 5 |
+| Categorias | 6 |
+| Productos | 6 |
+| Usuarios | 4 |
+| Total | 21 |
+
+No se observaron nuevos registros de proveedores
+despues de las solicitudes POST rechazadas.
+
+#### Alcance y limitaciones de las pruebas
+
+- Se ejecutaron 14 pruebas HTTP y 12 de regresion.
+- Las 26 pruebas planificadas fueron superadas.
+- No se observaron errores HTTP 500.
+- No se modificaron modelos ni schemas.
+- No se incorporaron nuevas dependencias.
+- No se requirieron migraciones de base de datos.
+- No se volvio a ejecutar un POST exitoso de proveedores.
+- Las pruebas no constituyen una suite automatizada permanente.
+- Los errores de enrutamiento HTML y JSON aun no estan unificados.
+- El porcentaje de pruebas superadas no representa
+  el porcentaje de cobertura del codigo fuente.
 
 ## 5. Productos
 
@@ -1802,7 +2212,16 @@ y deben reemplazarse por los valores reales.
 - [x] Verificar la protección del método de consulta por ID.
 - [x] Verificar la consistencia entre listado y detalle de categorías.
 - [x] Verificar el rechazo de POST en el endpoint individual.
-- [ ] Implementar consulta individual de proveedores por ID.
+- [x] Implementar consulta individual de proveedores por ID.
+- [x] Implementar ProveedorDetailResource.
+- [x] Registrar la ruta individual de proveedores.
+- [x] Validar el rango de identificadores de proveedores.
+- [x] Verificar los formatos del identificador en Flask para proveedores.
+- [x] Verificar las 14 pruebas HTTP de consulta individual de proveedores.
+- [x] Verificar las 12 pruebas de regresion de consulta individual de proveedores.
+- [x] Verificar la proteccion del metodo de consulta por ID de proveedores.
+- [x] Verificar la consistencia entre listado y detalle de proveedores.
+- [x] Verificar el rechazo de POST en el endpoint individual de proveedores.
 - [ ] Implementar consulta individual de productos por ID.
 - [ ] Implementar consulta individual de usuarios por ID.
 - [ ] Implementar actualización de registros.
@@ -1935,17 +2354,19 @@ y la limpieza controlada de los datos de prueba.
 | Módulo | HTTP | Regresión | Total |
 |---|---:|---:|---:|
 | Consulta individual de categorías | 15 | 12 | 27 |
-| Total | 15 | 12 | 27 |
+| Consulta individual de proveedores | 14 | 12 | 26 |
+| Total | 29 | 24 | 53 |
 
 Resumen de resultados:
 
-- Pruebas ejecutadas: 27.
-- Pruebas superadas: 27.
+- Pruebas ejecutadas: 53.
+- Pruebas superadas: 53.
 - Pruebas fallidas: 0.
 - Porcentaje de éxito: 100 %.
 
 Este balance corresponde a la implementación
-de la consulta individual de categorías por ID.
+de las consultas individuales de categorías
+y proveedores por ID.
 
 ### Balance general acumulado
 
@@ -1956,12 +2377,13 @@ de la consulta individual de categorías por ID.
 | Fortalecimiento de productos | 70 | 20 | 10 | 100 |
 | Fortalecimiento de categorías | 24 | 16 | 8 | 48 |
 | Consulta individual de categorías | 0 | 15 | 12 | 27 |
-| Total | 149 | 73 | 43 | 265 |
+| Consulta individual de proveedores | 0 | 14 | 12 | 26 |
+| Total | 149 | 87 | 55 | 291 |
 
 Resumen general:
 
-- Pruebas ejecutadas: 265.
-- Pruebas superadas: 265.
+- Pruebas ejecutadas: 291.
+- Pruebas superadas: 291.
 - Pruebas fallidas: 0.
 - Porcentaje de éxito: 100 %.
 

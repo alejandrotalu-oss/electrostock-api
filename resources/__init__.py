@@ -3,5 +3,5 @@
 # Cada vez que crees un resource nuevo, importalo acá.
 from .userResource import UserResource
 from .categoriaResource import CategoriaResource, CategoriaDetailResource
-from .proveedorResource import ProveedorResource
+from .proveedorResource import ProveedorResource, ProveedorDetailResource
 from .productoResource import ProductoResource

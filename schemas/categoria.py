@@ -1,10 +1,19 @@
-from pydantic import BaseModel, Field
+
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class CategoriaCreate(BaseModel):
-    nombre: str = Field(min_length=1, max_length=100)
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    nombre: str = Field(
+        min_length=1,
+        max_length=100
+    )
+
     descripcion: str | None = Field(
-        default=None, max_length=255
+        default=None,
+        min_length=1,
+        max_length=255
     )
 
 

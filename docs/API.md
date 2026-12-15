@@ -53,7 +53,33 @@ ni modificaciones en requirements.txt.
 La disponibilidad de las herramientas y la compatibilidad
 de las dependencias fueron verificadas correctamente.
 
+### Herramientas de validación de categorías
 
+El fortalecimiento del schema CategoriaCreate utiliza
+las siguientes herramientas de Pydantic 2.13.4:
+
+- ConfigDict: normalización de cadenas de texto.
+- Field: restricciones de longitud y obligatoriedad.
+- ValidationError: identificación de datos inválidos.
+
+Para mejorar el manejo de errores en CategoriaResource
+se utilizan las siguientes herramientas:
+
+- json.loads y ValidationError.json: serialización de errores.
+- IntegrityError de SQLAlchemy: captura de errores de integridad.
+- db.session.rollback: reversión de la sesión ante conflictos.
+
+Las pruebas controladas de integridad utilizan:
+
+- unittest.mock: simulación de excepciones y verificación de llamadas.
+- uuid: generación de identificadores únicos de prueba.
+- Flask test_client: ejecución interna de solicitudes HTTP.
+
+Estas herramientas se encuentran disponibles en las
+dependencias existentes o en la biblioteca estándar de Python.
+
+No se requieren nuevas dependencias, modificaciones
+en requirements.txt ni migraciones de base de datos.
 
 ## 2. Resumen de endpoints
 
@@ -70,55 +96,449 @@ de las dependencias fueron verificadas correctamente.
 
 ## 3. Categorías
 
+El módulo de categorías permite consultar y registrar
+las clasificaciones utilizadas por los productos
+de ElectroStock API.
+
 ### GET /api/categorias
 
 Devuelve la lista de categorías registradas.
 
 Respuesta esperada: HTTP 200 OK.
 
+Ejemplo obtenido durante las pruebas de ejecución:
+
 ```json
 [
   {
     "id": 1,
     "nombre": "Sensores",
-    "descripcion": "Sensores electrónicos e industriales"
+    "descripcion": "Sensores industriales y electronicos"
+  },
+  {
+    "id": 2,
+    "nombre": "Actuadores",
+    "descripcion": "Actuadores electricos y electromecanicos"
   }
 ]
 ```
 
 ### POST /api/categorias
 
-Registra una nueva categoría.
+Registra una nueva categoría después de validar
+y normalizar los datos recibidos.
+
+#### Campos de entrada
 
 | Campo | Tipo | Obligatorio | Validación |
 |---|---|---|---|
-| nombre | string | Sí | 1 a 100 caracteres |
-| descripcion | string | No | Máximo 255 caracteres |
+| nombre | string | Sí | De 1 a 100 caracteres y único |
+| descripcion | string o null | No | De 1 a 255 caracteres cuando se proporciona |
+
+#### Reglas de validación
+
+Nombre:
+
+- Es obligatorio.
+- Debe ser una cadena de texto.
+- Debe contener entre 1 y 100 caracteres.
+- No admite cadenas vacías.
+- No admite cadenas compuestas únicamente por espacios.
+- No admite valores numéricos ni nulos.
+- No admite nombres duplicados.
+
+Descripción:
+
+- Es opcional.
+- Puede omitirse.
+- Puede recibir explícitamente el valor null.
+- Cuando se proporciona como texto, debe contener
+  entre 1 y 255 caracteres.
+- No admite cadenas vacías.
+- No admite cadenas compuestas únicamente por espacios.
+- No admite valores numéricos.
+
+#### Normalización de datos
+
+CategoriaCreate utiliza ConfigDict con la opción
+str_strip_whitespace=True.
+
+Esta configuración elimina los espacios externos
+del nombre y de la descripción antes de aplicar
+las restricciones de longitud.
+
+La normalización conserva las mayúsculas,
+las minúsculas y los espacios internos.
+
+No se aplica una conversión automática a mayúsculas
+o minúsculas.
+
+La comprobación de duplicados utiliza el nombre
+resultante de la normalización.
+
+#### Ejemplo de registro con normalización
 
 Cuerpo de la solicitud:
 
 ```json
 {
-  "nombre": "Sensores",
-  "descripcion": "Sensores electrónicos e industriales"
+  "nombre": "  Automatizacion Industrial Validada  ",
+  "descripcion": "  Equipos de control y automatizacion industrial  "
 }
 ```
 
-Respuesta esperada: HTTP 201 Created.
+Respuesta obtenida: HTTP 201 Created.
 
 ```json
 {
-  "id": 1,
-  "nombre": "Sensores",
-  "descripcion": "Sensores electrónicos e industriales"
+  "id": 3,
+  "nombre": "Automatizacion Industrial Validada",
+  "descripcion": "Equipos de control y automatizacion industrial"
 }
 ```
 
-Errores contemplados:
+Los espacios externos fueron eliminados antes
+de almacenar los datos en PostgreSQL.
 
-- 400: Datos inválidos.
-- 409: La categoría ya existe.
+#### Ejemplo con descripción omitida
 
+Cuerpo de la solicitud:
+
+```json
+{
+  "nombre": "Categoria Minima Validada"
+}
+```
+
+Respuesta obtenida: HTTP 201 Created.
+
+```json
+{
+  "id": 4,
+  "nombre": "Categoria Minima Validada",
+  "descripcion": null
+}
+```
+
+#### Ejemplo con descripción nula
+
+Cuerpo de la solicitud:
+
+```json
+{
+  "nombre": "Categoria Opcional Validada",
+  "descripcion": null
+}
+```
+
+Respuesta obtenida: HTTP 201 Created.
+
+```json
+{
+  "id": 5,
+  "nombre": "Categoria Opcional Validada",
+  "descripcion": null
+}
+```
+
+Los identificadores de estos ejemplos corresponden
+a los registros creados durante las pruebas
+en el entorno de desarrollo.
+
+#### Códigos de respuesta HTTP
+
+| Código | Significado | Condición |
+|---|---|---|
+| 200 | OK | Consulta realizada correctamente |
+| 201 | Created | Categoría registrada correctamente |
+| 400 | Bad Request | Datos que no cumplen las validaciones |
+| 409 | Conflict | Nombre de categoría duplicado |
+| 409 | Conflict | Error de integridad durante la persistencia |
+
+#### Manejo de errores de validación
+
+Los errores generados por Pydantic se capturan
+mediante ValidationError.
+
+La serialización de errores utiliza:
+
+```python
+json.loads(e.json())
+```
+
+Esto permite devolver los errores de validación
+mediante una estructura compatible con JSON.
+
+Ejemplo de solicitud inválida:
+
+```json
+{
+  "nombre": "   ",
+  "descripcion": ""
+}
+```
+
+Respuesta esperada: HTTP 400 Bad Request.
+
+Ejemplo simplificado de respuesta:
+
+```json
+{
+  "msg": "Datos inválidos",
+  "errores": [
+    {
+      "type": "string_too_short",
+      "loc": ["nombre"],
+      "msg": "String should have at least 1 character"
+    },
+    {
+      "type": "string_too_short",
+      "loc": ["descripcion"],
+      "msg": "String should have at least 1 character"
+    }
+  ]
+}
+```
+
+La respuesta completa puede incluir información
+adicional generada por Pydantic, como input, ctx y url.
+
+#### Control de categorías duplicadas
+
+Antes de registrar una categoría, CategoriaResource
+consulta si existe un registro con el mismo nombre
+normalizado.
+
+Cuando se encuentra una coincidencia, devuelve
+HTTP 409 Conflict.
+
+```json
+{
+  "msg": "La categoría ya existe"
+}
+```
+
+Se verificó el rechazo de:
+
+- Nombres duplicados de categorías originales.
+- Nombres duplicados de categorías nuevas.
+- Nombres duplicados con espacios externos.
+
+El modelo SQLAlchemy también establece una
+restricción de unicidad sobre el campo nombre.
+
+#### Manejo de errores de integridad
+
+Las operaciones de inserción y confirmación
+se ejecutan dentro de un bloque try-except.
+
+```python
+try:
+    db.session.add(categoria)
+    db.session.commit()
+except IntegrityError:
+    db.session.rollback()
+
+    return {
+        "msg": "Conflicto de integridad en la base de datos"
+    }, 409
+```
+
+Cuando se captura IntegrityError, se ejecuta
+rollback para revertir la sesión y se devuelve
+HTTP 409 Conflict.
+
+Ejemplo de respuesta:
+
+```json
+{
+  "msg": "Conflicto de integridad en la base de datos"
+}
+```
+
+El mensaje es genérico y no identifica una
+restricción específica de PostgreSQL.
+
+#### Orden de procesamiento
+
+El registro de categorías sigue este orden:
+
+1. Recepción de los datos JSON.
+2. Validación y normalización mediante Pydantic.
+3. Comprobación de nombres duplicados.
+4. Creación del objeto SQLAlchemy.
+5. Inserción y confirmación de la transacción.
+6. Manejo de IntegrityError y rollback cuando corresponde.
+7. Serialización de la respuesta.
+
+Los datos inválidos se rechazan antes de ejecutar
+la comprobación de duplicados.
+
+Por ejemplo, una solicitud con un nombre existente
+y una descripción vacía devuelve HTTP 400,
+en lugar de HTTP 409.
+
+#### Serialización de respuestas
+
+CategoriaResponse conserva los siguientes campos:
+
+- id: entero.
+- nombre: cadena de texto.
+- descripcion: cadena de texto o null.
+
+La serialización de objetos SQLAlchemy utiliza:
+
+```python
+CategoriaResponse.model_validate(
+    categoria,
+    from_attributes=True
+).model_dump(mode="json")
+```
+
+Este mecanismo se utiliza tanto en las consultas GET
+como en las respuestas de registros POST exitosos.
+
+No se modificaron las restricciones de CategoriaResponse.
+
+### Pruebas de fortalecimiento de categorías
+
+Se ejecutaron 48 casos de prueba durante
+el fortalecimiento del módulo.
+
+| Tipo de prueba | Ejecutadas | Superadas | Fallidas |
+|---|---:|---:|---:|
+| Pydantic | 24 | 24 | 0 |
+| HTTP | 16 | 16 | 0 |
+| Regresión | 8 | 8 | 0 |
+| Total | 48 | 48 | 0 |
+
+Porcentaje de éxito: 100 %.
+
+#### Pruebas directas de Pydantic
+
+| Grupo | Ejecutadas | Superadas |
+|---|---:|---:|
+| Validación del nombre | 10 | 10 |
+| Validación de la descripción | 10 | 10 |
+| Validaciones generales | 4 | 4 |
+| Total | 24 | 24 |
+
+Se verificaron los siguientes comportamientos:
+
+- Obligatoriedad del nombre.
+- Restricciones de longitud mínima y máxima.
+- Rechazo de cadenas vacías.
+- Rechazo de cadenas compuestas por espacios.
+- Rechazo de tipos de datos inválidos.
+- Aceptación de descripciones omitidas y nulas.
+- Normalización de espacios externos.
+- Conservación de mayúsculas y minúsculas.
+- Validación simultánea de campos inválidos.
+- Longitudes máximas después de la normalización.
+
+#### Pruebas HTTP
+
+| Grupo | Ejecutadas | Superadas |
+|---|---:|---:|
+| Consulta inicial | 1 | 1 |
+| Solicitudes inválidas | 10 | 10 |
+| Registros válidos | 4 | 4 |
+| Consulta final | 1 | 1 |
+| Total | 16 | 16 |
+
+Las diez solicitudes inválidas devolvieron HTTP 400.
+
+Los cuatro registros válidos devolvieron HTTP 201.
+
+Las consultas inicial y final devolvieron HTTP 200.
+
+Se verificó el almacenamiento de un nombre
+de 100 caracteres y una descripción de 255 caracteres.
+
+#### Pruebas de regresión
+
+| Prueba | Caso | Resultado HTTP |
+|---|---|---:|
+| R1 | Duplicado de categoría original | 409 |
+| R2 | Duplicado de categoría nueva | 409 |
+| R3 | Duplicado con espacios externos | 409 |
+| R4 | Duplicado con descripción inválida | 400 |
+| R5 | Objeto JSON vacío | 400 |
+| R6 | IntegrityError y rollback simulados | 409 |
+| R7 | Consulta posterior al error simulado | 200 |
+| R8 | Consulta HTTP final independiente | 200 |
+
+Las ocho pruebas de regresión fueron superadas.
+
+#### Simulación controlada de IntegrityError
+
+La prueba R6 utilizó unittest.mock para sustituir
+temporalmente db.session.commit por una excepción
+IntegrityError simulada.
+
+Se verificaron las siguientes condiciones:
+
+- Respuesta HTTP 409.
+- Mensaje genérico de conflicto de integridad.
+- Una llamada al método commit simulado.
+- Una llamada al método rollback real.
+
+La prueba R7 realizó una consulta posterior
+mediante Flask test_client.
+
+Se verificaron las siguientes condiciones:
+
+- Respuesta HTTP 200.
+- Ausencia del registro utilizado en la simulación.
+- Igualdad entre los registros iniciales y finales.
+- Conservación de las seis categorías existentes.
+
+La prueba R8 realizó una consulta HTTP independiente
+mediante cURL y confirmó la conservación
+de los registros existentes.
+
+#### Estado final de los registros
+
+| ID | Nombre | Estado |
+|---:|---|---|
+| 1 | Sensores | Registro original |
+| 2 | Actuadores | Registro original |
+| 3 | Automatizacion Industrial Validada | Registro de prueba |
+| 4 | Categoria Minima Validada | Registro de prueba |
+| 5 | Categoria Opcional Validada | Registro de prueba |
+| 6 | Categoria Limite (nombre de 100 caracteres) | Registro de prueba |
+
+Los dos registros originales se conservaron.
+
+Los cuatro registros válidos de prueba permanecieron
+almacenados en la base de datos de desarrollo.
+
+No se observaron inserciones inesperadas como
+resultado de las solicitudes inválidas, duplicadas
+o de la simulación de IntegrityError.
+
+### Consideraciones y limitaciones
+
+- No se modificó el modelo SQLAlchemy de categorías.
+- No se incorporaron dependencias adicionales.
+- No se generaron migraciones de base de datos.
+- No se normalizaron los registros históricos.
+- Las descripciones vacías ahora se rechazan.
+- Cuando no exista descripción, debe omitirse
+  el campo o utilizarse el valor null.
+- La normalización conserva mayúsculas y minúsculas.
+- No se verificó la unicidad entre nombres que
+  difieren únicamente en mayúsculas y minúsculas.
+- La prueba de IntegrityError utilizó una excepción
+  simulada y no una violación real de PostgreSQL.
+- Las pruebas reales de concurrencia siguen pendientes.
+- Los registros de prueba requieren una limpieza
+  controlada posterior.
+- Las pruebas todavía no forman parte de una
+  suite permanente de pruebas automatizadas.
+- El porcentaje de éxito corresponde únicamente
+  a los casos ejecutados y no representa una
+  cobertura completa del código.
 
 ## 4. Proveedores
 
@@ -1173,6 +1593,23 @@ y deben reemplazarse por los valores reales.
 - [x] Verificar la prioridad de las validaciones de productos.
 - [ ] Revisar la normalización de registros históricos de productos.
 - [ ] Verificar el manejo de IntegrityError simulado en productos.
+
+- [x] Validar campos vacíos y longitudes máximas en categorías.
+- [x] Implementar la normalización de datos en categorías.
+- [x] Validar los campos opcionales de categorías.
+- [x] Mejorar la serialización de errores de categorías.
+- [x] Implementar el manejo de integridad y rollback en categorías.
+- [x] Verificar las validaciones directas de Pydantic en categorías.
+- [x] Verificar las validaciones HTTP en categorías.
+- [x] Verificar regresiones después de fortalecer CategoriaCreate.
+- [x] Verificar nombres duplicados después de la normalización.
+- [x] Verificar la prioridad de las validaciones de categorías.
+- [x] Verificar los límites de almacenamiento de categorías.
+- [x] Verificar el manejo de IntegrityError simulado en categorías.
+- [x] Verificar la consulta posterior al rollback simulado.
+- [ ] Revisar la normalización de registros históricos de categorías.
+- [ ] Verificar la unicidad de categorías con diferencias de mayúsculas y minúsculas.
+
 - [ ] Retirar de forma controlada los registros de prueba.
 - [x] Revisar el manejo de integridad en proveedores.
 - [x] Verificar la serialización de usuarios.
@@ -1202,20 +1639,34 @@ pueden variar según el entorno y los registros existentes.
 | Usuarios | 15 | 9 | 7 | 31 |
 | Proveedores | 40 | 13 | 6 | 59 |
 | Productos | 70 | 20 | 10 | 100 |
-| Total | 125 | 42 | 23 | 190 |
+| Categorías | 24 | 16 | 8 | 48 |
+| Total | 149 | 58 | 31 | 238 |
 
 Resumen de resultados:
 
-- Pruebas ejecutadas: 190.
-- Pruebas superadas: 190.
+- Pruebas ejecutadas: 238.
+- Pruebas superadas: 238.
 - Pruebas fallidas: 0.
 - Porcentaje de éxito: 100 %.
 
 Este balance corresponde a las etapas de fortalecimiento
-de los módulos de usuarios, proveedores y productos.
+de los módulos de usuarios, proveedores, productos
+y categorías.
 
-No incluye las verificaciones preliminares de herramientas
-ni otras pruebas realizadas en etapas anteriores.
+Las pruebas se clasifican según la actividad
+en la que fueron ejecutadas:
+
+- Pydantic: validación directa de los schemas.
+- HTTP: pruebas de integración de los endpoints.
+- Regresión: comprobación de funcionalidades existentes
+  y pruebas controladas de manejo de errores.
+
+Las pruebas controladas de IntegrityError en categorías
+se incluyen dentro del grupo de regresión.
+
+No incluye las verificaciones preliminares de herramientas,
+las ejecuciones repetidas de un mismo caso ni otras
+pruebas realizadas en etapas anteriores.
 
 Los resultados corresponden al entorno de desarrollo
 en el momento de ejecutar las pruebas.
@@ -1225,6 +1676,10 @@ y no equivale a una cobertura completa del código.
 
 Todavía se encuentra pendiente la implementación
 de una suite permanente de pruebas automatizadas.
+
+También se encuentran pendientes las pruebas reales
+de concurrencia, la revisión de registros históricos
+y la limpieza controlada de los datos de prueba.
 
 ## 11. Documentación relacionada
 

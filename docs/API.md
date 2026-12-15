@@ -33,6 +33,27 @@ Las versiones se encuentran registradas en requirements.txt.
 La compatibilidad de las dependencias instaladas fue
 verificada mediante pip check, sin detectar conflictos.
 
+### Herramientas de validación de productos
+
+El fortalecimiento del schema ProductoCreate utiliza
+las siguientes herramientas de Pydantic 2.13.4:
+
+- ConfigDict: normalización de cadenas de texto.
+- Field: restricciones de tipos, longitudes y valores.
+- HttpUrl: validación de URL HTTP y HTTPS.
+- TypeAdapter: validación y normalización de URL.
+- field_validator: validaciones personalizadas.
+
+Para la representación monetaria se utiliza Decimal,
+disponible en la biblioteca estándar de Python.
+
+Estas mejoras no requieren dependencias adicionales
+ni modificaciones en requirements.txt.
+
+La disponibilidad de las herramientas y la compatibilidad
+de las dependencias fueron verificadas correctamente.
+
+
 
 ## 2. Resumen de endpoints
 
@@ -383,73 +404,302 @@ ni modificaciones observables en los existentes.
 
 Devuelve la lista de productos registrados.
 
-Respuesta esperada: HTTP 200 OK.
+Respuesta: HTTP 200 OK.
+
+Ejemplo de un registro obtenido durante las pruebas:
 
 ```json
 [
   {
-    "id": 1,
-    "nombre": "Sensor ultrasónico HC-SR04",
-    "codigo": "SEN-001",
-    "descripcion": "Sensor de medición de distancia",
-    "precio": "12.50",
-    "stock": 20,
-    "imagen_url": null,
-    "categoria_id": 1,
-    "proveedor_id": 1
+    "id": 4,
+    "nombre": "Motor DC Validado",
+    "codigo": "MOT-VAL-001",
+    "descripcion": "Motor industrial de corriente continua",
+    "precio": "125.50",
+    "stock": 15,
+    "imagen_url": "https://example.com/motor.jpg",
+    "categoria_id": 2,
+    "proveedor_id": 5
   }
 ]
 ```
+
+El ejemplo representa un elemento de la lista de
+productos obtenida durante las pruebas de integración.
 
 ### POST /api/productos
 
 Registra un nuevo producto asociado a una categoría
 y a un proveedor existentes.
 
+#### Validación de campos
+
 | Campo | Tipo | Obligatorio | Validación |
 |---|---|---|---|
 | nombre | string | Sí | 1 a 150 caracteres |
-| codigo | string | Sí | 1 a 50 caracteres |
-| descripcion | string | No | Máximo 500 caracteres |
-| precio | decimal | Sí | No negativo, 10 dígitos y hasta 2 decimales |
-| stock | integer | No | No negativo, valor predeterminado 0 |
-| imagen_url | string | No | Máximo 500 caracteres |
-| categoria_id | integer | Sí | Mayor que 0 |
-| proveedor_id | integer | Sí | Mayor que 0 |
+| codigo | string | Sí | 1 a 50 caracteres, único |
+| descripcion | string o null | No | 1 a 500 caracteres si se proporciona |
+| precio | decimal | Sí | Finito, no negativo, máximo 10 dígitos y 2 decimales |
+| stock | integer | No | Entero estricto entre 0 y 2147483647, predeterminado 0 |
+| imagen_url | string o null | No | URL HTTP o HTTPS, máximo 500 caracteres |
+| categoria_id | integer | Sí | Entero estricto entre 1 y 2147483647 |
+| proveedor_id | integer | Sí | Entero estricto entre 1 y 2147483647 |
 
-Cuerpo de la solicitud:
+Las restricciones de longitud y rango son compatibles
+con los tipos de datos definidos en el modelo SQLAlchemy.
+
+Los identificadores de categoría y proveedor deben
+corresponder a registros existentes.
+
+#### Normalización de datos
+
+ProductoCreate utiliza ConfigDict con
+str_strip_whitespace=True para eliminar espacios
+externos de las cadenas de texto.
+
+La normalización se aplica a:
+
+- nombre.
+- codigo.
+- descripcion.
+- imagen_url.
+
+Las cadenas vacías o compuestas únicamente por espacios
+son rechazadas.
+
+El código del producto conserva sus mayúsculas y
+minúsculas originales.
+
+Ejemplo de solicitud con datos que requieren normalización:
 
 ```json
 {
-  "nombre": "Sensor ultrasónico HC-SR04",
-  "codigo": "SEN-001",
-  "descripcion": "Sensor de medición de distancia",
-  "precio": 12.50,
-  "stock": 20,
-  "categoria_id": 1,
-  "proveedor_id": 1
+  "nombre": "  Motor DC Validado  ",
+  "codigo": "  MOT-VAL-001  ",
+  "descripcion": "  Motor industrial de corriente continua  ",
+  "precio": "125.50",
+  "stock": 15,
+  "imagen_url": "  https://EXAMPLE.COM/motor.jpg  ",
+  "categoria_id": 2,
+  "proveedor_id": 5
 }
 ```
 
-Respuesta esperada: HTTP 201 Created.
+Respuesta obtenida: HTTP 201 Created.
 
 ```json
 {
-  "id": 1,
-  "nombre": "Sensor ultrasónico HC-SR04",
-  "codigo": "SEN-001",
-  "descripcion": "Sensor de medición de distancia",
-  "precio": "12.50",
-  "stock": 20,
+  "id": 4,
+  "nombre": "Motor DC Validado",
+  "codigo": "MOT-VAL-001",
+  "descripcion": "Motor industrial de corriente continua",
+  "precio": "125.50",
+  "stock": 15,
+  "imagen_url": "https://example.com/motor.jpg",
+  "categoria_id": 2,
+  "proveedor_id": 5
+}
+```
+
+La normalización se realiza antes de comprobar
+la existencia de códigos duplicados.
+
+#### Validación monetaria
+
+El campo precio utiliza Decimal para representar
+valores monetarios.
+
+Las restricciones implementadas son:
+
+- Valor mínimo: 0.00.
+- Valor máximo: 99999999.99.
+- Máximo de 10 dígitos.
+- Máximo de 2 posiciones decimales significativas.
+- No se permiten valores negativos.
+- No se permiten valores no finitos.
+- No se permiten valores booleanos.
+
+El schema admite números JSON y cadenas numéricas
+compatibles con Decimal.
+
+Ejemplos:
+
+| Valor | Resultado |
+|---|---|
+| 25 | Aceptado |
+| 25.50 | Aceptado |
+| "25.50" | Aceptado |
+| 0 | Aceptado |
+| "99999999.99" | Aceptado |
+| "100000000.00" | Rechazado |
+| -0.01 | Rechazado |
+| 12.345 | Rechazado |
+| "NaN" | Rechazado |
+| "Infinity" | Rechazado |
+| true | Rechazado |
+
+El modelo SQLAlchemy utiliza Numeric(10, 2)
+para almacenar el precio en PostgreSQL.
+
+Durante las pruebas de integración se verificó
+el almacenamiento del valor mínimo y máximo.
+
+#### Validación estricta de enteros
+
+Los campos stock, categoria_id y proveedor_id
+utilizan strict=True.
+
+El límite superior se define mediante la constante:
+
+```python
+MAX_POSTGRES_INTEGER = 2_147_483_647
+```
+
+Este valor corresponde al máximo de un INTEGER
+de 32 bits con signo en PostgreSQL.
+
+El stock admite valores desde 0 hasta el límite superior.
+
+Los identificadores de categoría y proveedor admiten
+valores desde 1 hasta el límite superior.
+
+No se aceptan cadenas numéricas, números decimales
+ni valores booleanos en estos campos.
+
+Ejemplos para stock:
+
+| Valor | Resultado |
+|---|---|
+| 20 | Aceptado |
+| 0 | Aceptado |
+| 2147483647 | Aceptado |
+| 2147483648 | Rechazado |
+| -1 | Rechazado |
+| "20" | Rechazado |
+| 20.0 | Rechazado |
+| 20.5 | Rechazado |
+| true | Rechazado |
+
+La existencia de categorías y proveedores se comprueba
+posteriormente mediante SQLAlchemy.
+
+#### Validación y normalización de URL
+
+El campo imagen_url admite una cadena de texto
+o un valor null.
+
+La validación utiliza TypeAdapter con HttpUrl
+y un field_validator personalizado.
+
+Se aplican las siguientes reglas:
+
+- Solo se permiten URL HTTP y HTTPS.
+- No se permiten rutas relativas.
+- No se permiten cadenas vacías.
+- La longitud máxima inicial es de 500 caracteres.
+- La URL se normaliza mediante HttpUrl.
+- La URL normalizada se convierte nuevamente a str.
+- La longitud final no debe superar los 500 caracteres.
+
+Ejemplos:
+
+| URL | Resultado |
+|---|---|
+| https://example.com/motor.jpg | Aceptada |
+| http://example.com/motor.png | Aceptada |
+| https://example.com/imagen?id=10 | Aceptada |
+| ftp://example.com/motor.jpg | Rechazada |
+| /imagenes/motor.jpg | Rechazada |
+| motor.jpg | Rechazada |
+| javascript:alert(1) | Rechazada |
+
+Si la URL supera los 500 caracteres después de
+normalizarse, se genera un error de validación
+con el siguiente mensaje:
+
+```text
+La URL normalizada no debe superar los 500 caracteres
+```
+
+La conversión final a str permite conservar
+la compatibilidad con la columna String(500)
+del modelo SQLAlchemy.
+
+#### Campos opcionales
+
+Los campos opcionales son:
+
+- descripcion: valor predeterminado null.
+- stock: valor predeterminado 0.
+- imagen_url: valor predeterminado null.
+
+La descripción y la URL pueden omitirse o enviarse
+explícitamente como null.
+
+El stock puede omitirse, pero no admite null.
+
+Ejemplo de solicitud con campos opcionales omitidos:
+
+```json
+{
+  "nombre": "Sensor Minimo",
+  "codigo": "SEN-VAL-002",
+  "precio": 25.5,
+  "categoria_id": 1,
+  "proveedor_id": 6
+}
+```
+
+Respuesta obtenida: HTTP 201 Created.
+
+```json
+{
+  "id": 5,
+  "nombre": "Sensor Minimo",
+  "codigo": "SEN-VAL-002",
+  "descripcion": null,
+  "precio": "25.50",
+  "stock": 0,
   "imagen_url": null,
   "categoria_id": 1,
-  "proveedor_id": 1
+  "proveedor_id": 6
 }
 ```
 
-Errores contemplados:
+Ejemplo de solicitud con valores nulos explícitos:
 
-| Código | Mensaje |
+```json
+{
+  "nombre": "Sensor Opcional",
+  "codigo": "SEN-VAL-003",
+  "descripcion": null,
+  "precio": 0,
+  "stock": 0,
+  "imagen_url": null,
+  "categoria_id": 1,
+  "proveedor_id": 7
+}
+```
+
+Respuesta obtenida: HTTP 201 Created.
+
+```json
+{
+  "id": 6,
+  "nombre": "Sensor Opcional",
+  "codigo": "SEN-VAL-003",
+  "descripcion": null,
+  "precio": "0.00",
+  "stock": 0,
+  "imagen_url": null,
+  "categoria_id": 1,
+  "proveedor_id": 7
+}
+```
+
+#### Manejo de errores
+
+| Código HTTP | Mensaje |
 |---|---|
 | 400 | Datos inválidos |
 | 404 | La categoría no existe |
@@ -457,11 +707,205 @@ Errores contemplados:
 | 409 | El código del producto ya existe |
 | 409 | Conflicto de integridad en la base de datos |
 
-El resource ejecuta un rollback cuando ocurre
-un IntegrityError durante el registro del producto.
+Los errores de Pydantic se serializan mediante:
 
-Nota: el campo precio utiliza Decimal y se serializa
-como una cadena de texto mediante Pydantic en modo JSON.
+```python
+json.loads(e.json())
+```
+
+Esto permite devolver detalles de validación que
+contienen valores Decimal y errores personalizados.
+
+Ejemplo de una respuesta HTTP 400:
+
+```json
+{
+  "msg": "Datos inválidos",
+  "errores": [
+    {
+      "type": "greater_than_equal",
+      "loc": ["precio"],
+      "msg": "Input should be greater than or equal to 0",
+      "input": -50,
+      "ctx": {
+        "ge": "0"
+      },
+      "url": "https://errors.pydantic.dev/2.13/v/greater_than_equal"
+    }
+  ]
+}
+```
+
+La API puede devolver múltiples errores de validación
+en una misma respuesta.
+
+Durante las pruebas HTTP se verificó una solicitud
+con los ocho campos inválidos simultáneamente,
+obteniendo ocho errores y HTTP 400.
+
+#### Control de duplicados e integridad
+
+El código del producto se comprueba después de
+la normalización realizada por Pydantic.
+
+El orden de las validaciones es:
+
+1. Validación de datos mediante ProductoCreate.
+2. Comprobación de código duplicado.
+3. Comprobación de existencia de categoría.
+4. Comprobación de existencia de proveedor.
+5. Registro del producto en la base de datos.
+6. Serialización de la respuesta.
+
+Si se detecta un código duplicado, se devuelve
+HTTP 409 Conflict.
+
+Si la categoría o el proveedor no existen,
+se devuelve HTTP 404 Not Found.
+
+Cuando ocurre un IntegrityError durante la
+persistencia, el resource ejecuta:
+
+```python
+db.session.rollback()
+```
+
+Posteriormente devuelve HTTP 409 con el mensaje:
+
+```json
+{
+  "msg": "Conflicto de integridad en la base de datos"
+}
+```
+
+El manejo de IntegrityError se conserva sin cambios.
+
+#### Serialización de respuestas
+
+ProductoResponse mantiene la estructura original
+de las respuestas del módulo.
+
+Los objetos SQLAlchemy se convierten mediante:
+
+```python
+ProductoResponse.model_validate(
+    producto, from_attributes=True
+).model_dump(mode="json")
+```
+
+El precio se serializa como una cadena de texto.
+
+Durante las pruebas de persistencia se verificaron
+las siguientes representaciones:
+
+- "125.50".
+- "25.50".
+- "0.00".
+- "99999999.99".
+
+No se modificaron los tipos de respuesta existentes.
+
+#### Pruebas realizadas
+
+Se ejecutaron 100 pruebas correspondientes al
+fortalecimiento del módulo de productos.
+
+| Tipo de prueba | Ejecutadas | Superadas | Fallidas |
+|---|---:|---:|---:|
+| Validaciones directas de Pydantic | 70 | 70 | 0 |
+| Pruebas HTTP | 20 | 20 | 0 |
+| Pruebas de regresión | 10 | 10 | 0 |
+| Total | 100 | 100 | 0 |
+
+Resultado: 100 % de las pruebas ejecutadas superadas.
+
+Las pruebas directas de Pydantic se distribuyeron
+de la siguiente manera:
+
+| Grupo de validación | Pruebas superadas |
+|---|---:|
+| Nombre | 7 |
+| Código | 8 |
+| Descripción | 7 |
+| Precio | 12 |
+| Stock | 9 |
+| Imagen URL | 13 |
+| Categoría ID | 5 |
+| Proveedor ID | 5 |
+| Validaciones generales | 4 |
+| Total | 70 |
+
+Las pruebas HTTP incluyeron:
+
+- 3 consultas iniciales.
+- 12 solicitudes con datos inválidos.
+- 4 inserciones de productos válidos.
+- 1 consulta final de persistencia.
+
+Se verificó una inserción con los siguientes
+valores máximos:
+
+| Campo | Valor |
+|---|---|
+| Nombre | 150 caracteres |
+| Código | 50 caracteres |
+| Descripción | 500 caracteres |
+| Precio | 99999999.99 |
+| Stock | 2147483647 |
+| Imagen URL | 500 caracteres |
+
+La inserción devolvió HTTP 201 Created y el
+producto fue recuperado posteriormente mediante GET.
+
+Las pruebas de regresión incluyeron:
+
+| Prueba | Resultado HTTP |
+|---|---:|
+| Código duplicado original | 409 |
+| Código duplicado nuevo | 409 |
+| Código duplicado con espacios externos | 409 |
+| Categoría inexistente | 404 |
+| Proveedor inexistente | 404 |
+| Código duplicado y precio inválido | 400 |
+| Código duplicado y categoría inexistente | 409 |
+| Categoría y proveedor inexistentes | 404 |
+| Campos obligatorios ausentes | 400 |
+| Consulta final de productos | 200 |
+
+La consulta final devolvió los seis productos
+esperados, conservando los registros originales
+y los cuatro productos de prueba.
+
+No se observaron inserciones accidentales durante
+las solicitudes inválidas y las pruebas de regresión.
+
+#### Limitaciones y consideraciones
+
+- La validación de URL comprueba su formato,
+  pero no garantiza que el recurso exista,
+  corresponda a una imagen o pueda descargarse.
+- La validación de URL no constituye una protección
+  completa contra solicitudes SSRF.
+- No se realizan solicitudes de red para validar
+  las imágenes.
+- No se ha revisado la normalización de los
+  registros históricos de productos.
+- No se ha verificado la unicidad de códigos
+  con diferencias de mayúsculas y minúsculas.
+- Los enteros estrictos y el rechazo de cadenas
+  opcionales vacías modifican el contrato de entrada.
+- No se ha comprobado el manejo de IntegrityError
+  simulado en productos durante esta etapa.
+- No se han realizado pruebas reales de concurrencia.
+- Las pruebas ejecutadas no constituyen una suite
+  permanente ni una cobertura exhaustiva.
+- Los cuatro productos de prueba permanecen
+  temporalmente en la base de datos de desarrollo.
+- El producto con precio y stock máximos no
+  representa un registro real de inventario.
+- No se modificaron el modelo SQLAlchemy,
+  el resource ni las dependencias.
+- No se requirieron migraciones de base de datos.
 
 ## 6. Usuarios
 
@@ -713,7 +1157,23 @@ y deben reemplazarse por los valores reales.
 - [x] Verificar el control de RUC duplicado después de la normalización.
 - [ ] Revisar la normalización de registros históricos de usuarios.
 - [ ] Revisar la normalización de registros históricos de proveedores.
-- [ ] Validar el formato de las URL de imágenes.
+
+- [x] Validar el formato de las URL de imágenes.
+- [x] Validar campos vacíos y longitudes máximas en productos.
+- [x] Implementar la normalización de datos en productos.
+- [x] Validar los campos opcionales de productos.
+- [x] Fortalecer la validación monetaria de productos.
+- [x] Implementar la validación estricta de campos enteros.
+- [x] Verificar los límites de almacenamiento de productos en PostgreSQL.
+- [x] Verificar la longitud de las URL después de normalizarlas.
+- [x] Verificar las validaciones directas de Pydantic en productos.
+- [x] Verificar las validaciones HTTP en productos.
+- [x] Verificar regresiones después de fortalecer ProductoCreate.
+- [x] Verificar códigos duplicados después de la normalización.
+- [x] Verificar la prioridad de las validaciones de productos.
+- [ ] Revisar la normalización de registros históricos de productos.
+- [ ] Verificar el manejo de IntegrityError simulado en productos.
+- [ ] Retirar de forma controlada los registros de prueba.
 - [x] Revisar el manejo de integridad en proveedores.
 - [x] Verificar la serialización de usuarios.
 - [x] Implementar el manejo de integridad y rollback en usuarios.
@@ -724,18 +1184,47 @@ y deben reemplazarse por los valores reales.
 - [ ] Implementar una suite permanente de pruebas automatizadas.
 - [ ] Integrar la API con el frontend.
 
-
-
 ## 10. Alcance de la documentación
 
 Esta documentación describe los schemas, resources
 y rutas registrados actualmente en ElectroStock API.
 
-Los ejemplos JSON son ilustrativos y representan
-las respuestas previstas según el código fuente.
+Los ejemplos JSON pueden ser ilustrativos o corresponder
+a respuestas obtenidas durante las pruebas de ejecución.
 
-La comprobación efectiva de las respuestas HTTP
-requiere pruebas de ejecución de la API.
+Los identificadores generados por la base de datos
+pueden variar según el entorno y los registros existentes.
+
+### Balance acumulado de pruebas de fortalecimiento
+
+| Módulo | Pydantic | HTTP | Regresión | Total |
+|---|---:|---:|---:|---:|
+| Usuarios | 15 | 9 | 7 | 31 |
+| Proveedores | 40 | 13 | 6 | 59 |
+| Productos | 70 | 20 | 10 | 100 |
+| Total | 125 | 42 | 23 | 190 |
+
+Resumen de resultados:
+
+- Pruebas ejecutadas: 190.
+- Pruebas superadas: 190.
+- Pruebas fallidas: 0.
+- Porcentaje de éxito: 100 %.
+
+Este balance corresponde a las etapas de fortalecimiento
+de los módulos de usuarios, proveedores y productos.
+
+No incluye las verificaciones preliminares de herramientas
+ni otras pruebas realizadas en etapas anteriores.
+
+Los resultados corresponden al entorno de desarrollo
+en el momento de ejecutar las pruebas.
+
+El porcentaje de éxito representa las pruebas ejecutadas
+y no equivale a una cobertura completa del código.
+
+Todavía se encuentra pendiente la implementación
+de una suite permanente de pruebas automatizadas.
 
 ## 11. Documentación relacionada
 

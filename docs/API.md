@@ -3617,7 +3617,7 @@ y deben reemplazarse por los valores reales.
 - [x] Superar 40 pruebas HTTP de actualizacion de categorias.
 - [x] Superar 20 pruebas de regresion e integridad de PUT categorias.
 - [x] Completar la documentacion de PUT categorias.
-- [ ] Realizar commit, push y sincronizacion de PUT categorias.
+- [x] Realizar commit, push y sincronizacion de PUT categorias.
 - [ ] Implementar actualizacion de proveedores mediante PUT.
 - [ ] Implementar actualizacion de productos mediante PUT.
 - [ ] Implementar actualizacion de usuarios mediante PUT.

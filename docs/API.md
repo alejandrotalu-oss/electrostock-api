@@ -96,6 +96,7 @@ en requirements.txt ni migraciones de base de datos.
 | GET | /api/proveedores/{id} | Consultar proveedor por ID |
 | GET | /api/users | Listar usuarios |
 | POST | /api/users | Crear usuario |
+| GET | /api/users/{id} | Consultar usuario por ID |
 
 ## 3. Categorías
 
@@ -2464,6 +2465,140 @@ Respuesta esperada: HTTP 200 OK.
 Si no existen usuarios registrados, devuelve una
 lista vacía con código HTTP 200 OK.
 
+### GET /api/users/{id}
+
+Permite consultar un usuario individual mediante su identificador.
+
+#### Parámetros de ruta
+
+| Parámetro | Tipo | Obligatorio | Descripción |
+|---|---|---|---|
+| id | integer | Sí | Identificador del usuario entre 1 y 2147483647. |
+
+La petición no requiere un cuerpo JSON.
+
+#### Ejemplo de petición
+
+~~~bash
+curl -i http://127.0.0.1:5000/api/users/1
+~~~
+
+#### Respuesta exitosa — HTTP 200 OK
+
+~~~json
+{
+    "id": 1,
+    "username": "usuario_prueba",
+    "email": "usuario.prueba@example.com"
+}
+~~~
+
+La respuesta contiene un objeto JSON individual, no una lista.
+
+#### Códigos de respuesta
+
+| Código HTTP | Descripción |
+|---|---|
+| 200 OK | Usuario encontrado correctamente. |
+| 400 Bad Request | Identificador entero fuera del rango permitido. |
+| 404 Not Found | Usuario inexistente o formato de ruta no reconocido. |
+| 405 Method Not Allowed | Método HTTP no permitido en la ruta individual. |
+
+#### Usuario inexistente — HTTP 404
+
+Ejemplo:
+
+~~~bash
+curl -i http://127.0.0.1:5000/api/users/999999
+~~~
+
+Respuesta:
+
+~~~json
+{
+    "msg": "El usuario no existe"
+}
+~~~
+
+#### Identificador fuera de rango — HTTP 400
+
+Ejemplo:
+
+~~~bash
+curl -i http://127.0.0.1:5000/api/users/0
+~~~
+
+Respuesta:
+
+~~~json
+{
+    "msg": "El ID debe estar entre 1 y 2147483647"
+}
+~~~
+
+#### Comportamiento de identificadores
+
+| Identificador | HTTP esperado | Formato de respuesta |
+|---|---|---|
+| 1, 2, 3, 4 | 200 | JSON |
+| 999999 | 404 | JSON |
+| 2147483647 | 404 si no existe | JSON |
+| 0 | 400 | JSON |
+| 2147483648 | 400 | JSON |
+| 99999999999999999999 | 400 | JSON |
+| -1 | 404 | HTML |
+| abc | 404 | HTML |
+| 1.5 | 404 | HTML |
+| 001 | 200 para el usuario ID 1 | JSON |
+
+Los identificadores negativos, alfabéticos y decimales no
+coinciden con el convertidor entero predeterminado de Flask.
+Por ello, el error HTTP 404 se genera en el enrutamiento
+y conserva el formato HTML predeterminado.
+
+Los identificadores con ceros a la izquierda son convertidos
+a enteros. Por ejemplo, 001 se interpreta como 1.
+
+#### Implementación técnica
+
+- Resource: `UserDetailResource`.
+- Modelo: `UserModel`.
+- Schema de respuesta: `UserResponse`.
+- Ruta Flask: `/api/users/<int:id>`.
+- Consulta mediante `db.session.get(UserModel, id)`.
+- Validación preventiva del rango antes de invocar
+  `db.session.get()`.
+- Serialización mediante `model_validate()` con
+  `from_attributes=True` y `model_dump(mode="json")`.
+- Conservación de los campos `id`, `username` y `email`.
+- Operación de solo lectura.
+
+#### Métodos HTTP permitidos
+
+La ruta individual admite actualmente GET, HEAD y OPTIONS.
+
+Una petición POST sobre esta ruta devuelve HTTP 405
+Method Not Allowed.
+
+~~~json
+{
+    "message": "The method is not allowed for the requested URL."
+}
+~~~
+
+La cabecera Allow contiene GET, HEAD y OPTIONS.
+
+Las operaciones de actualización y eliminación se
+implementarán en etapas posteriores.
+
+#### Consideraciones de seguridad
+
+El endpoint todavía no dispone de autenticación ni autorización.
+
+Debido a que la respuesta incluye el correo electrónico
+del usuario, su uso debe mantenerse en el entorno local
+de desarrollo hasta implementar los controles de acceso.
+
 ### POST /api/users
 
 Registra un nuevo usuario.
@@ -2617,6 +2752,261 @@ controlada con unittest.mock.
   un sistema de autenticación.
 
 
+### Pruebas de consulta individual de usuarios
+
+Durante la implementación del endpoint individual de usuarios
+se ejecutaron pruebas HTTP y pruebas de regresión funcional
+en el entorno local de desarrollo.
+
+#### Balance general de pruebas
+
+| Tipo de prueba | Ejecutadas | Superadas | Fallidas |
+|---|---:|---:|---:|
+| Pruebas HTTP | 13 | 13 | 0 |
+| Pruebas de regresión | 12 | 12 | 0 |
+| Total | 25 | 25 | 0 |
+
+- Pruebas ejecutadas: 25.
+- Pruebas superadas: 25.
+- Pruebas fallidas: 0.
+- Tasa de éxito: 100 %.
+
+#### Pruebas HTTP de consulta individual
+
+| Prueba | Identificador | HTTP esperado | HTTP obtenido | Resultado |
+|---|---|---:|---:|---|
+| A1 | 1 | 200 | 200 | Superada |
+| A2 | 2 | 200 | 200 | Superada |
+| A3 | 3 | 200 | 200 | Superada |
+| A4 | 4 | 200 | 200 | Superada |
+| B1 | 999999 | 404 | 404 | Superada |
+| B2 | 2147483647 | 404 | 404 | Superada |
+| C1 | 0 | 400 | 400 | Superada |
+| C2 | 2147483648 | 400 | 400 | Superada |
+| C3 | 99999999999999999999 | 400 | 400 | Superada |
+| D1 | -1 | 404 | 404 | Superada |
+| D2 | abc | 404 | 404 | Superada |
+| D3 | 1.5 | 404 | 404 | Superada |
+| D4 | 001 | 200 | 200 | Superada |
+
+#### Resultados por grupo HTTP
+
+| Grupo | Descripción | Superadas | Fallidas |
+|---|---|---:|---:|
+| A | Usuarios existentes | 4 | 0 |
+| B | Usuarios inexistentes | 2 | 0 |
+| C | Identificadores fuera de rango | 3 | 0 |
+| D | Formatos de identificadores | 4 | 0 |
+| Total | | 13 | 0 |
+
+#### Distribución de respuestas HTTP
+
+| Código HTTP | Cantidad |
+|---|---:|
+| 200 OK | 5 |
+| 400 Bad Request | 3 |
+| 404 Not Found | 5 |
+| 500 Internal Server Error | 0 |
+| Total | 13 |
+
+Todas las respuestas coincidieron con el contrato
+establecido para el endpoint.
+
+Los casos B1 y B2 devolvieron errores JSON generados
+por el resource.
+
+Los casos C1, C2 y C3 devolvieron errores JSON de
+validación preventiva del identificador.
+
+Los casos D1, D2 y D3 devolvieron errores HTML
+generados por el enrutamiento de Flask.
+
+El caso D4 recuperó correctamente el usuario ID 1.
+
+#### Pruebas de regresión
+
+| Prueba | Verificación | Resultado |
+|---|---|---|
+| R1 | Listar usuarios existentes | HTTP 200 |
+| R2 | Username duplicado | HTTP 409 |
+| R3 | Datos inválidos | HTTP 400 |
+| R4 | Listar categorías | HTTP 200 |
+| R5 | Listar proveedores | HTTP 200 |
+| R6 | Listar productos | HTTP 200 |
+| R7 | ID cero sin invocar el método de consulta | HTTP 400 |
+| R8 | ID superior al máximo sin invocar el método de consulta | HTTP 400 |
+| R9 | ID extremadamente grande sin invocar el método de consulta | HTTP 400 |
+| R10 | Integridad de datos y serialización | 4/4 usuarios correctos |
+| R11 | POST sobre la ruta individual | HTTP 405 |
+| R12 | Consistencia entre colección y detalle | 4/4 coincidencias |
+
+Las 12 pruebas de regresión fueron superadas.
+
+#### Resultados por grupo de regresión
+
+| Grupo | Descripción | Superadas | Fallidas |
+|---|---|---:|---:|
+| R-A | Regresión de endpoints existentes | 6 | 0 |
+| R-B | Validación preventiva mediante mocks | 3 | 0 |
+| R-C | Integridad y consistencia funcional | 3 | 0 |
+| Total | | 12 | 0 |
+
+#### Regresión de endpoints existentes
+
+Se verificó que las operaciones de colección
+continúan funcionando correctamente.
+
+| Colección | HTTP | Registros recuperados |
+|---|---:|---:|
+| Usuarios | 200 | 4 |
+| Categorías | 200 | 6 |
+| Proveedores | 200 | 5 |
+| Productos | 200 | 6 |
+| Total de registros | | 21 |
+
+La prueba R2 confirmó que el username duplicado
+continúa devolviendo HTTP 409 con el mensaje:
+
+~~~json
+{
+    "msg": "El nombre de usuario ya existe"
+}
+~~~
+
+La prueba R3 confirmó que un username compuesto
+únicamente por espacios y un correo inválido
+devuelven HTTP 400.
+
+Se verificaron los siguientes errores de Pydantic:
+
+| Campo | Tipo de error |
+|---|---|
+| username | string_too_short |
+| email | value_error |
+
+#### Validación preventiva mediante mocks
+
+Las pruebas R7, R8 y R9 se ejecutaron mediante
+`app.test_client()` y `unittest.mock.patch.object()`.
+
+Se interceptó temporalmente `db.session.get()` para
+detectar cualquier llamada al método durante el
+procesamiento de identificadores fuera de rango.
+
+| Prueba | Identificador | HTTP | Llamadas al mock |
+|---|---|---:|---:|
+| R7 | 0 | 400 | 0 |
+| R8 | 2147483648 | 400 | 0 |
+| R9 | 99999999999999999999 | 400 | 0 |
+| Total de llamadas | | | 0 |
+
+Las tres respuestas devolvieron exactamente:
+
+~~~json
+{
+    "msg": "El ID debe estar entre 1 y 2147483647"
+}
+~~~
+
+Se utilizó `assert_not_called()` para confirmar
+que el método interceptado no fue invocado.
+
+Esta comprobación demuestra la ausencia de llamadas
+a `db.session.get()` en los casos evaluados, pero
+no constituye una auditoría de todas las operaciones SQL.
+
+#### Integridad de datos y serialización
+
+La prueba R10 verificó los cuatro usuarios existentes.
+
+| ID | Username | Email |
+|---:|---|---|
+| 1 | usuario_prueba | usuario.prueba@example.com |
+| 2 | usuario_prueba2 | usuario.prueba2@example.com |
+| 3 | usuario_prueba3 | usuario.prueba3@example.com |
+| 4 | usuario_validado | usuario.validado@example.com |
+
+Se comprobaron los campos exactos de `UserResponse`
+y los tipos de datos correspondientes:
+
+| Campo | Tipo |
+|---|---|
+| id | int |
+| username | str |
+| email | str |
+
+Resultados de R10:
+
+- Usuarios esperados: 4.
+- Usuarios verificados: 4.
+- Errores: 0.
+- Datos originales conservados.
+
+#### Restricción de métodos HTTP
+
+La prueba R11 ejecutó una petición POST sobre
+la ruta individual `/api/users/1`.
+
+Se obtuvo HTTP 405 Method Not Allowed.
+
+La respuesta tuvo formato JSON:
+
+~~~json
+{
+    "message": "The method is not allowed for the requested URL."
+}
+~~~
+
+La cabecera Allow contenía GET, HEAD y OPTIONS,
+sin incluir POST.
+
+#### Consistencia entre colección y detalle
+
+La prueba R12 comparó los objetos recuperados mediante
+`GET /api/users` con las respuestas individuales de
+`GET /api/users/{id}`.
+
+| ID | HTTP individual | Coincidencia exacta |
+|---:|---:|---|
+| 1 | 200 | Sí |
+| 2 | 200 | Sí |
+| 3 | 200 | Sí |
+| 4 | 200 | Sí |
+
+Resultados de R12:
+
+- Usuarios esperados: 4.
+- Usuarios recuperados: 4.
+- Coincidencias exactas: 4.
+- Diferencias: 0.
+- Registros adicionales: 0.
+
+No se observaron registros adicionales después
+de las peticiones POST rechazadas en R2, R3 y R11.
+
+#### Alcance y limitaciones de las pruebas
+
+- Las pruebas se realizaron en el entorno local
+  de desarrollo.
+- Se utilizaron peticiones HTTP mediante curl y
+  scripts temporales con Flask test_client.
+- Las pruebas R10 y R12 se contabilizaron como un
+  caso de regresión cada una, aunque realizaron
+  múltiples consultas.
+- Las verificaciones estructurales y preliminares
+  no se incluyen en las 25 pruebas funcionales.
+- No se repitió una creación exitosa de usuarios.
+- No se repitió específicamente la validación
+  de duplicidad del correo electrónico.
+- No se observaron nuevos registros de usuarios.
+- No se modificaron modelos, schemas ni dependencias.
+- No se requirieron migraciones.
+- No se evaluaron autenticación ni autorización.
+- Todavía no existe una suite permanente de pruebas
+  automatizadas como resultado de esta actividad.
+- La tasa de éxito no representa una medición
+  de cobertura de código.
+
 ## 7. Manejo de errores
 
 Los resources contemplan respuestas de error
@@ -2701,7 +3091,16 @@ y deben reemplazarse por los valores reales.
 - [x] Verificar la proteccion del metodo de consulta por ID de productos.
 - [x] Verificar la consistencia entre listado y detalle de productos.
 - [x] Verificar el rechazo de POST en el endpoint individual de productos.
-- [ ] Implementar consulta individual de usuarios por ID.
+- [x] Implementar UserDetailResource para la consulta individual de usuarios.
+- [x] Registrar GET /api/users/{id}.
+- [x] Validar preventivamente el rango del ID de usuarios.
+- [x] Consultar usuarios mediante db.session.get(UserModel, id).
+- [x] Serializar la consulta individual mediante UserResponse.
+- [x] Gestionar respuestas HTTP 400 y 404 en la consulta individual de usuarios.
+- [x] Verificar formatos y casos limite de identificadores de usuarios.
+- [x] Superar las 13 pruebas HTTP de consulta individual de usuarios.
+- [x] Superar las 12 pruebas de regresión de consulta individual de usuarios.
+- [x] Verificar la integridad y consistencia entre colección y detalle de usuarios.
 - [ ] Implementar actualización de registros.
 - [ ] Implementar eliminación de registros.
 - [ ] Implementar filtros y paginación.
@@ -2834,18 +3233,19 @@ y la limpieza controlada de los datos de prueba.
 | Consulta individual de categorías | 15 | 12 | 27 |
 | Consulta individual de proveedores | 14 | 12 | 26 |
 | Consulta individual de productos | 15 | 12 | 27 |
-| Total | 44 | 36 | 80 |
+| Consulta individual de usuarios | 13 | 12 | 25 |
+| Total | 57 | 48 | 105 |
 
 Resumen de resultados:
 
-- Pruebas ejecutadas: 80.
-- Pruebas superadas: 80.
+- Pruebas ejecutadas: 105.
+- Pruebas superadas: 105.
 - Pruebas fallidas: 0.
 - Porcentaje de éxito: 100 %.
 
 Este balance corresponde a la implementación
 de las consultas individuales de categorías,
-proveedores y productos por ID.
+proveedores, productos y usuarios por ID.
 
 ### Balance general acumulado
 
@@ -2858,12 +3258,13 @@ proveedores y productos por ID.
 | Consulta individual de categorías | 0 | 15 | 12 | 27 |
 | Consulta individual de proveedores | 0 | 14 | 12 | 26 |
 | Consulta individual de productos | 0 | 15 | 12 | 27 |
-| Total | 149 | 102 | 67 | 318 |
+| Consulta individual de usuarios | 0 | 13 | 12 | 25 |
+| Total | 149 | 115 | 79 | 343 |
 
 Resumen general:
 
-- Pruebas ejecutadas: 318.
-- Pruebas superadas: 318.
+- Pruebas ejecutadas: 343.
+- Pruebas superadas: 343.
 - Pruebas fallidas: 0.
 - Porcentaje de éxito: 100 %.
 

@@ -11,6 +11,9 @@ from models.user import UserModel
 from schemas.user import UserCreate, UserResponse
 
 
+MAX_POSTGRES_INTEGER = 2_147_483_647
+
+
 class UserResource(Resource):
     def get(self):
         users = UserModel.query.all()
@@ -65,3 +68,22 @@ class UserResource(Resource):
         return UserResponse.model_validate(
             user, from_attributes=True
         ).model_dump(mode="json"), 201
+
+
+class UserDetailResource(Resource):
+    def get(self, id):
+        if not 1 <= id <= MAX_POSTGRES_INTEGER:
+            return {
+                "msg": "El ID debe estar entre 1 y 2147483647"
+            }, 400
+
+        user = db.session.get(UserModel, id)
+
+        if user is None:
+            return {
+                "msg": "El usuario no existe"
+            }, 404
+
+        return UserResponse.model_validate(
+            user, from_attributes=True
+        ).model_dump(mode="json"), 200

@@ -88,6 +88,7 @@ en requirements.txt ni migraciones de base de datos.
 | GET | /api/categorias | Listar categorías |
 | POST | /api/categorias | Crear categoría |
 | GET | /api/categorias/{id} | Consultar categoría por ID |
+| PUT | /api/categorias/{id} | Actualizar categoría por ID |
 | GET | /api/productos | Listar productos |
 | POST | /api/productos | Crear producto |
 | GET | /api/productos/{id} | Consultar producto por ID |
@@ -224,8 +225,266 @@ Una solicitud POST al endpoint individual devuelve HTTP 405.
 
 Cabecera Allow obtenida: OPTIONS, GET, HEAD.
 
-Las operaciones de actualizacion y eliminacion
-todavia no se encuentran implementadas.
+La actualizacion mediante PUT ya se encuentra implementada.
+La eliminacion mediante DELETE y la actualizacion parcial
+mediante PATCH permanecen pendientes.
+
+Las verificaciones anteriores corresponden al estado
+del endpoint durante la implementacion de GET individual.
+Actualmente la ruta admite GET, PUT, HEAD y OPTIONS.
+
+### PUT /api/categorias/{id}
+
+Actualiza los campos editables de una categoria existente
+mediante una operacion de reemplazo completo.
+
+La actualizacion conserva el identificador de la categoria
+y las relaciones con los productos asociados.
+
+#### Parametros de ruta
+
+| Parametro | Tipo | Obligatorio | Descripcion |
+|---|---|---|---|
+| id | integer | Si | Identificador de la categoria |
+
+El identificador debe estar comprendido entre
+1 y 2147483647, inclusive.
+
+#### Cabeceras
+
+~~~http
+Content-Type: application/json
+~~~
+
+Tambien se admiten tipos de contenido compatibles
+con JSON, como application/vnd.electrostock+json.
+
+#### Cuerpo de la solicitud
+
+| Campo | Tipo | Obligatorio | Validacion |
+|---|---|---|---|
+| nombre | string | Si | Entre 1 y 100 caracteres |
+| descripcion | string o null | No | Entre 1 y 255 caracteres cuando no es null |
+
+Reglas de actualizacion:
+
+- El nombre es obligatorio y no admite null.
+- Se eliminan los espacios exteriores de los textos.
+- No se admiten cadenas vacias.
+- La descripcion puede establecerse en null.
+- Omitir la descripcion establece su valor en null.
+- Se conserva el uso de mayusculas y minusculas.
+- No se admiten campos adicionales.
+- No se permite modificar el identificador.
+- El nombre debe ser unico entre las categorias.
+- Se permite conservar el nombre de la propia categoria.
+- No se crean registros cuando el ID no existe.
+
+#### Ejemplo de solicitud
+
+~~~http
+PUT /api/categorias/3
+Content-Type: application/json
+~~~
+
+~~~json
+{
+    "nombre": "Automatizacion Industrial Actualizada",
+    "descripcion": "Categoria actualizada mediante PUT"
+}
+~~~
+
+#### Respuesta exitosa
+
+HTTP 200 OK.
+
+~~~json
+{
+    "id": 3,
+    "nombre": "Automatizacion Industrial Actualizada",
+    "descripcion": "Categoria actualizada mediante PUT"
+}
+~~~
+
+La respuesta contiene el registro actualizado
+y serializado mediante CategoriaResponse.
+
+#### Actualizacion con descripcion omitida
+
+~~~json
+{
+    "nombre": "Automatizacion Industrial Actualizada"
+}
+~~~
+
+En este caso, la descripcion se establece en null.
+
+PUT realiza un reemplazo completo de los campos editables.
+No debe confundirse con una actualizacion parcial mediante
+PATCH, metodo que todavia no esta implementado.
+
+#### Codigos de respuesta
+
+| Codigo | Descripcion |
+|---|---|
+| 200 | Categoria actualizada correctamente |
+| 400 | ID fuera de rango, JSON invalido o datos invalidos |
+| 404 | Categoria inexistente o ruta no valida |
+| 409 | Nombre duplicado o conflicto de integridad |
+| 415 | Tipo de contenido no compatible con JSON |
+
+#### Ejemplos de errores
+
+Identificador fuera de rango: HTTP 400.
+
+~~~json
+{
+    "msg": "El ID debe estar entre 1 y 2147483647"
+}
+~~~
+
+JSON mal formado o cuerpo JSON vacio: HTTP 400.
+
+~~~json
+{
+    "msg": "JSON inválido"
+}
+~~~
+
+Los errores de validacion de Pydantic devuelven
+HTTP 400 con el mensaje "Datos inválidos"
+y una lista de errores en el campo errores.
+
+Categoria inexistente: HTTP 404.
+
+~~~json
+{
+    "msg": "La categoría no existe"
+}
+~~~
+
+Nombre duplicado: HTTP 409.
+
+~~~json
+{
+    "msg": "La categoría ya existe"
+}
+~~~
+
+Conflicto de integridad generico: HTTP 409.
+
+~~~json
+{
+    "msg": "Conflicto de integridad en la base de datos"
+}
+~~~
+
+Tipo de contenido incorrecto o ausente: HTTP 415.
+
+~~~json
+{
+    "msg": "El Content-Type debe ser application/json"
+}
+~~~
+
+Aunque el mensaje menciona application/json,
+Flask tambien admite tipos application/*+json.
+
+#### Comportamiento de los identificadores
+
+| ID solicitado | Resultado |
+|---|---|
+| 3 | HTTP 200 con datos validos |
+| 0 | HTTP 400 |
+| 2147483648 | HTTP 400 |
+| 999999 | HTTP 404 si no existe |
+| 2147483647 | HTTP 404 si no existe |
+| -1 | HTTP 404 generado por el router |
+| abc | HTTP 404 generado por el router |
+| 1.5 | HTTP 404 generado por el router |
+| 001 | Se interpreta como el identificador 1 |
+
+Los identificadores negativos, alfabeticos y decimales
+no coinciden con el convertidor entero de Flask.
+En estos casos, el router genera una respuesta HTML 404.
+
+#### Orden de validacion
+
+1. Validar el rango del identificador.
+2. Consultar la existencia de la categoria.
+3. Validar el tipo de contenido.
+4. Interpretar el cuerpo JSON.
+5. Validar los datos mediante CategoriaUpdate.
+6. Comprobar nombres duplicados excluyendo el ID actual.
+7. Modificar los campos editables.
+8. Confirmar la transaccion.
+9. Serializar el registro actualizado.
+
+El primer error detectado determina la respuesta HTTP.
+
+#### Implementacion tecnica
+
+El metodo put pertenece a CategoriaDetailResource
+y utiliza la ruta existente /api/categorias/<int:id>.
+
+CategoriaUpdate reutiliza las validaciones de
+CategoriaCreate e incorpora extra="forbid".
+
+La categoria se obtiene mediante db.session.get.
+
+Los campos nombre y descripcion se modifican sobre
+el objeto existente de SQLAlchemy.
+
+La persistencia se realiza mediante db.session.commit.
+
+Si ocurre IntegrityError, se ejecuta db.session.rollback.
+
+La restriccion categorias_nombre_key se identifica
+para devolver el mensaje especifico de nombre duplicado.
+
+Los demas conflictos de integridad devuelven
+un mensaje generico con HTTP 409.
+
+No se requieren cambios en los modelos,
+dependencias, rutas ni migraciones.
+
+#### Idempotencia
+
+Repetir una solicitud PUT identica produce
+el mismo estado final del recurso.
+
+La idempotencia fue comprobada mediante tres
+solicitudes consecutivas en cada escenario definido.
+
+Esta comprobacion no implica necesariamente
+la ausencia de escrituras SQL redundantes.
+
+#### Integridad referencial
+
+La actualizacion conserva la clave primaria
+de la categoria y los valores de productos.categoria_id.
+
+Se verifico la conservacion de los seis productos
+asociados a las categorias 1 y 2.
+
+#### Metodos HTTP disponibles
+
+La ruta individual admite GET, PUT, HEAD y OPTIONS.
+
+POST, PATCH y DELETE no estan habilitados
+en esta ruta.
+
+#### Alcance y limitaciones
+
+El endpoint fue validado en el entorno de desarrollo.
+
+Se comprobaron conflictos de integridad simulados
+mediante flush y rollback reales.
+
+Todavia no se han reproducido conflictos reales
+de restricciones ni condiciones de concurrencia.
+
+La autenticacion y autorizacion siguen pendientes.
 
 ### POST /api/categorias
 
@@ -779,6 +1038,254 @@ No se crearon nuevos registros durante esta etapa.
   permanente de pruebas automatizadas.
 - Los resultados no representan una cobertura completa
   del código.
+
+### Pruebas de actualizacion de categorias mediante PUT
+
+Se realizaron pruebas de validacion, solicitudes HTTP
+y comprobaciones de regresion e integridad para verificar
+el funcionamiento de PUT /api/categorias/{id}.
+
+#### Resumen de resultados
+
+| Tipo de prueba | Ejecutadas | Superadas | Fallidas |
+|---|---:|---:|---:|
+| Validaciones Pydantic | 30 | 30 | 0 |
+| Pruebas HTTP | 40 | 40 | 0 |
+| Regresion e integridad | 20 | 20 | 0 |
+| Total | 90 | 90 | 0 |
+
+- Pruebas ejecutadas: 90.
+- Pruebas superadas: 90.
+- Pruebas fallidas: 0.
+- Porcentaje de exito: 100 %.
+
+#### Validaciones directas de Pydantic
+
+Se ejecutaron 30 casos sobre CategoriaUpdate
+y su compatibilidad con los schemas existentes.
+
+| Grupo | Descripcion | Superadas |
+|---|---|---:|
+| A | Datos validos y normalizacion | 8/8 |
+| B | Validaciones del nombre | 7/7 |
+| C | Validaciones de la descripcion | 5/5 |
+| D | Campos adicionales prohibidos | 5/5 |
+| E | Tipos de entrada invalidos | 3/3 |
+| F | Compatibilidad con schemas existentes | 2/2 |
+| Total | | 30/30 |
+
+Se verificaron los siguientes comportamientos:
+
+- Nombre obligatorio y no nulo.
+- Longitud del nombre entre 1 y 100 caracteres.
+- Descripcion opcional o null.
+- Longitud de la descripcion entre 1 y 255 caracteres.
+- Eliminacion de espacios exteriores.
+- Conservacion de mayusculas y minusculas.
+- Rechazo de cadenas vacias.
+- Rechazo de tipos de datos incorrectos.
+- Rechazo de campos adicionales.
+- Proteccion del identificador.
+- Conservacion del comportamiento de CategoriaCreate.
+- Conservacion de la estructura de CategoriaResponse.
+
+Los dos casos de compatibilidad con schemas existentes
+se contabilizan dentro de las 30 pruebas directas
+de Pydantic y no se duplican en el balance de regresion.
+
+#### Pruebas HTTP
+
+Se ejecutaron 40 casos funcionales de actualizacion.
+
+| Grupos | Descripcion | Superadas |
+|---|---|---:|
+| A-B | Actualizaciones exitosas y campos opcionales | 9/9 |
+| C-E | Validaciones, identificadores y conflictos | 22/22 |
+| F-G | Pruebas HTTP complementarias | 9/9 |
+| Total | | 40/40 |
+
+Las comprobaciones incluyeron:
+
+- Actualizacion completa de una categoria.
+- Conservacion del nombre propio.
+- Normalizacion del nombre y la descripcion.
+- Longitudes minimas y maximas.
+- Descripcion omitida y null explicito.
+- Asignacion de una descripcion a un registro sin ella.
+- Rechazo de datos invalidos.
+- Rechazo de campos adicionales.
+- Identificadores fuera de rango.
+- Categorias inexistentes.
+- Nombres duplicados.
+- Validacion del protocolo HTTP y del cuerpo JSON.
+- Idempotencia de las actualizaciones.
+- Persistencia de los cambios en PostgreSQL.
+- Restauracion de los registros modificados.
+
+Se verificaron respuestas HTTP 200, 400, 404, 409 y 415
+de acuerdo con los escenarios definidos.
+
+Las actualizaciones exitosas fueron comprobadas
+mediante consultas posteriores y verificaciones
+independientes de persistencia.
+
+#### Pruebas de regresion e integridad
+
+| Bloque | Descripcion | Superadas |
+|---|---|---:|
+| R-A | Regresion de endpoints | 6/6 |
+| R-B | Precedencia y protocolo | 6/6 |
+| R-C | IntegrityError y rollback | 4/4 |
+| R-D | Integridad referencial | 4/4 |
+| Total | | 20/20 |
+
+##### Bloque R-A: regresion de endpoints
+
+Se verifico la continuidad del funcionamiento
+de los endpoints existentes.
+
+Resultado: 6 de 6 pruebas superadas.
+
+##### Bloque R-B: precedencia y protocolo
+
+Se verifico el comportamiento de las validaciones
+segun el orden definido en el contrato HTTP.
+
+Distribucion de respuestas:
+
+| Codigo HTTP | Cantidad |
+|---|---:|
+| 200 | 1 |
+| 400 | 3 |
+| 404 | 2 |
+| Total | 6 |
+
+Resultado: 6 de 6 pruebas superadas.
+
+##### Bloque R-C: IntegrityError y rollback
+
+| Caso | Verificacion | Resultado |
+|---|---|---|
+| R13 | Restriccion categorias_nombre_key | Superada |
+| R14 | Conflicto de integridad generico | Superada |
+| R15 | Error sin diagnostico | Superada |
+| R16 | Recuperacion funcional | Superada |
+
+Resultados:
+
+- Conflictos de integridad simulados: 3.
+- Rollbacks reales verificados: 3.
+- Recuperaciones funcionales: 1.
+- Categorias conservadas: 6.
+- Diferencias finales: 0.
+
+Los conflictos fueron simulados de forma controlada.
+
+Las operaciones de flush y rollback fueron reales.
+
+Estas comprobaciones no sustituyen las pruebas
+de conflictos reales de restricciones de PostgreSQL
+ni las pruebas de concurrencia.
+
+Resultado: 4 de 4 pruebas superadas.
+
+##### Bloque R-D: integridad referencial
+
+| Caso | Verificacion | Resultado |
+|---|---|---|
+| R17 | Actualizacion de categoria 1 | Superada |
+| R18 | Actualizacion de categoria 2 | Superada |
+| R19 | Proteccion del identificador | Superada |
+| R20 | Auditoria integral de relaciones | Superada |
+
+Se verificaron las siguientes relaciones:
+
+| Producto ID | Categoria ID |
+|---:|---:|
+| 1 | 1 |
+| 3 | 2 |
+| 4 | 2 |
+| 5 | 1 |
+| 6 | 1 |
+| 7 | 2 |
+
+Las categorias 1 y 2 fueron actualizadas temporalmente
+y restauradas despues de cada comprobacion.
+
+Se verifico que los productos conservaran
+sus identificadores, claves foraneas y datos.
+
+Tambien se comprobo el funcionamiento de la relacion
+ORM mediante producto.categoria.
+
+Resultados:
+
+- Categorias conservadas: 6.
+- Productos conservados: 6.
+- Relaciones conservadas: 6.
+- Diferencias en categorias: 0.
+- Diferencias en productos: 0.
+- Diferencias en claves foraneas: 0.
+
+Resultado: 4 de 4 pruebas superadas.
+
+#### Verificaciones estructurales complementarias
+
+Se comprobaron ocho rutas API y trece operaciones HTTP.
+
+| Metodo | Operaciones |
+|---|---:|
+| GET | 8 |
+| POST | 4 |
+| PUT | 1 |
+| PATCH | 0 |
+| DELETE | 0 |
+| Total | 13 |
+
+La auditoria de rutas obtuvo 12 de 12 verificaciones
+correctas y las comprobaciones OPTIONS obtuvieron
+5 de 5 verificaciones correctas.
+
+Estas 17 comprobaciones estructurales y de registro
+HTTP no se incluyen en las 90 pruebas funcionales.
+
+#### Estado final de los registros
+
+Las categorias utilizadas durante las pruebas
+fueron restauradas a sus valores originales.
+
+Se conservaron las seis categorias y los seis productos.
+
+No se detectaron diferencias finales en los registros
+ni en las relaciones verificadas.
+
+Los respaldos temporales se conservaron fuera
+del repositorio durante la ejecucion de las pruebas.
+
+#### Alcance de las pruebas
+
+Las pruebas corresponden al entorno de desarrollo.
+
+Los casos que contienen varias solicitudes HTTP
+se contabilizan como un unico caso definido.
+
+Las solicitudes preliminares, comprobaciones
+estructurales y operaciones de restauracion
+no se contabilizan como pruebas funcionales adicionales.
+
+No se realizaron cambios en los modelos,
+dependencias, rutas ni migraciones.
+
+Todavia se encuentran pendientes:
+
+- Conflictos reales de integridad y concurrencia.
+- Autenticacion y autorizacion.
+- Actualizacion parcial mediante PATCH.
+- Eliminacion mediante DELETE.
+- Suite permanente de pruebas automatizadas.
+
+Los resultados obtenidos no representan
+una cobertura completa del backend.
 
 ## 4. Proveedores
 
@@ -3101,6 +3608,19 @@ y deben reemplazarse por los valores reales.
 - [x] Superar las 13 pruebas HTTP de consulta individual de usuarios.
 - [x] Superar las 12 pruebas de regresión de consulta individual de usuarios.
 - [x] Verificar la integridad y consistencia entre colección y detalle de usuarios.
+- [x] Revisar rutas y repositorio para PUT de categorias.
+- [x] Revisar resource, schema y modelo de categorias.
+- [x] Definir el contrato HTTP de actualizacion de categorias.
+- [x] Implementar CategoriaUpdate con 30 pruebas Pydantic superadas.
+- [x] Implementar PUT /api/categorias/{id}.
+- [x] Verificar el registro HTTP del metodo PUT de categorias.
+- [x] Superar 40 pruebas HTTP de actualizacion de categorias.
+- [x] Superar 20 pruebas de regresion e integridad de PUT categorias.
+- [x] Completar la documentacion de PUT categorias.
+- [ ] Realizar commit, push y sincronizacion de PUT categorias.
+- [ ] Implementar actualizacion de proveedores mediante PUT.
+- [ ] Implementar actualizacion de productos mediante PUT.
+- [ ] Implementar actualizacion de usuarios mediante PUT.
 - [ ] Implementar actualización de registros.
 - [ ] Implementar eliminación de registros.
 - [ ] Implementar filtros y paginación.
@@ -3228,24 +3748,26 @@ y la limpieza controlada de los datos de prueba.
 
 ### Balance de pruebas de ampliación CRUD
 
-| Módulo | HTTP | Regresión | Total |
-|---|---:|---:|---:|
-| Consulta individual de categorías | 15 | 12 | 27 |
-| Consulta individual de proveedores | 14 | 12 | 26 |
-| Consulta individual de productos | 15 | 12 | 27 |
-| Consulta individual de usuarios | 13 | 12 | 25 |
-| Total | 57 | 48 | 105 |
+| Modulo | Pydantic | HTTP | Regresion | Total |
+|---|---:|---:|---:|---:|
+| Consulta individual de categorías | 0 | 15 | 12 | 27 |
+| Consulta individual de proveedores | 0 | 14 | 12 | 26 |
+| Consulta individual de productos | 0 | 15 | 12 | 27 |
+| Consulta individual de usuarios | 0 | 13 | 12 | 25 |
+| Actualizacion de categorias mediante PUT | 30 | 40 | 20 | 90 |
+| Total | 30 | 97 | 68 | 195 |
 
 Resumen de resultados:
 
-- Pruebas ejecutadas: 105.
-- Pruebas superadas: 105.
+- Pruebas ejecutadas: 195.
+- Pruebas superadas: 195.
 - Pruebas fallidas: 0.
 - Porcentaje de éxito: 100 %.
 
-Este balance corresponde a la implementación
-de las consultas individuales de categorías,
-proveedores, productos y usuarios por ID.
+Este balance corresponde a la implementacion
+de las consultas individuales de categorias,
+proveedores, productos y usuarios por ID,
+y a la actualizacion de categorias mediante PUT.
 
 ### Balance general acumulado
 
@@ -3259,12 +3781,13 @@ proveedores, productos y usuarios por ID.
 | Consulta individual de proveedores | 0 | 14 | 12 | 26 |
 | Consulta individual de productos | 0 | 15 | 12 | 27 |
 | Consulta individual de usuarios | 0 | 13 | 12 | 25 |
-| Total | 149 | 115 | 79 | 343 |
+| Actualizacion de categorias mediante PUT | 30 | 40 | 20 | 90 |
+| Total | 179 | 155 | 99 | 433 |
 
 Resumen general:
 
-- Pruebas ejecutadas: 343.
-- Pruebas superadas: 343.
+- Pruebas ejecutadas: 433.
+- Pruebas superadas: 433.
 - Pruebas fallidas: 0.
 - Porcentaje de éxito: 100 %.
 

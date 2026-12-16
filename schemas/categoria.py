@@ -1,4 +1,3 @@
-
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -14,6 +13,12 @@ class CategoriaCreate(BaseModel):
         default=None,
         min_length=1,
         max_length=255
+    )
+
+
+class CategoriaUpdate(CategoriaCreate):
+    model_config = ConfigDict(
+        extra="forbid"
     )
 
 

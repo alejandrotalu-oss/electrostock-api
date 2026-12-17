@@ -4244,7 +4244,7 @@ y deben reemplazarse por los valores reales.
 - [x] Superar 66 pruebas HTTP de actualizacion de proveedores.
 - [x] Superar 22 pruebas de regresion e integridad de PUT proveedores.
 - [x] Completar la documentacion de PUT proveedores.
-- [ ] Realizar commit, push y sincronizacion de PUT proveedores.
+- [x] Realizar commit, push y sincronizacion de PUT proveedores.
 - [ ] Implementar actualizacion de productos mediante PUT.
 - [ ] Implementar actualizacion de usuarios mediante PUT.
 - [ ] Implementar actualización de registros.

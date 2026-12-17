@@ -100,6 +100,7 @@ en requirements.txt ni migraciones de base de datos.
 | GET | /api/users | Listar usuarios |
 | POST | /api/users | Crear usuario |
 | GET | /api/users/{id} | Consultar usuario por ID |
+| PUT | /api/users/{id} | Actualizar usuario por ID |
 
 ## 3. Categorías
 
@@ -4348,7 +4349,7 @@ a enteros. Por ejemplo, 001 se interpreta como 1.
 
 #### Métodos HTTP permitidos
 
-La ruta individual admite actualmente GET, HEAD y OPTIONS.
+La ruta individual admite actualmente GET, PUT, HEAD y OPTIONS.
 
 Una petición POST sobre esta ruta devuelve HTTP 405
 Method Not Allowed.
@@ -4359,10 +4360,10 @@ Method Not Allowed.
 }
 ~~~
 
-La cabecera Allow contiene GET, HEAD y OPTIONS.
+La cabecera Allow contiene GET, PUT, HEAD y OPTIONS.
 
-Las operaciones de actualización y eliminación se
-implementarán en etapas posteriores.
+La operación de actualización mediante PUT ya está implementada.
+La eliminación queda pendiente para etapas posteriores.
 
 #### Consideraciones de seguridad
 
@@ -4523,6 +4524,250 @@ controlada con unittest.mock.
   de una suite permanente de pruebas automatizadas.
 - El registro de usuarios no constituye por sí mismo
   un sistema de autenticación.
+
+
+### PUT /api/users/{id}
+
+Permite actualizar el nombre de usuario y el correo
+electrónico de un usuario existente mediante su identificador.
+
+La operación requiere ambos campos editables. No admite
+actualizaciones parciales ni campos adicionales.
+
+#### Parámetros de ruta
+
+| Parámetro | Tipo | Obligatorio | Descripción |
+|---|---|---|---|
+| id | integer | Sí | Identificador entre 1 y 2147483647. |
+
+El rango se valida antes de consultar la base de datos.
+
+Si el identificador es válido, pero el usuario no existe,
+se devuelve HTTP 404 antes de procesar el cuerpo JSON.
+
+#### Cabeceras de la solicitud
+
+Se recomienda utilizar:
+
+~~~http
+Content-Type: application/json
+~~~
+
+El resource utiliza request.get_json() para procesar
+el cuerpo de la solicitud. Los tipos de contenido no
+reconocidos como JSON generan HTTP 415.
+
+#### Validación de campos
+
+| Campo | Tipo | Obligatorio | Validación |
+|---|---|---|---|
+| username | string | Sí | De 1 a 80 caracteres, único |
+| email | string (EmailStr) | Sí | Formato válido, máximo 120 caracteres, único |
+
+UserUpdate hereda las validaciones de UserCreate y
+establece extra="forbid" para rechazar campos adicionales.
+
+Los campos id, password, role y cualquier otro campo
+no declarado en UserUpdate se rechazan con HTTP 400.
+
+No se admiten cuerpos vacíos como objeto, valores nulos,
+campos obligatorios ausentes ni tipos incompatibles.
+
+#### Normalización de datos
+
+- Se eliminan los espacios externos del username.
+- EmailStr valida y normaliza el correo electrónico.
+- El dominio del correo se normaliza a minúsculas.
+- La longitud máxima del correo es de 120 caracteres.
+- La normalización precede al control de duplicados.
+
+#### Ejemplo de petición
+
+Ejemplo ilustrativo para un usuario existente:
+
+~~~bash
+curl -i -X PUT http://127.0.0.1:5000/api/users/1 \
+  -H "Content-Type: application/json" \
+  -d '{"username":"usuario_actualizado","email":"actualizado@example.com"}'
+~~~
+
+La ejecución de este ejemplo modifica los datos del
+usuario indicado si la solicitud es válida.
+
+#### Respuesta exitosa — HTTP 200 OK
+
+~~~json
+{
+    "id": 1,
+    "username": "usuario_actualizado",
+    "email": "actualizado@example.com"
+}
+~~~
+
+La respuesta contiene un objeto JSON individual
+serializado mediante UserResponse.
+
+El identificador del usuario se conserva.
+
+#### Códigos de respuesta
+
+| Código HTTP | Descripción |
+|---|---|
+| 200 OK | Usuario actualizado correctamente. |
+| 400 Bad Request | Identificador fuera de rango, JSON inválido o datos inválidos. |
+| 404 Not Found | Usuario inexistente o ruta no reconocida. |
+| 405 Method Not Allowed | Método HTTP no permitido en la ruta. |
+| 409 Conflict | Username duplicado, email duplicado o conflicto de integridad. |
+| 415 Unsupported Media Type | Tipo de contenido no admitido como JSON. |
+
+El código 405 corresponde al enrutamiento HTTP y no
+a un retorno explícito del método PUT.
+
+#### Identificador fuera de rango — HTTP 400
+
+~~~json
+{
+    "msg": "El ID debe estar entre 1 y 2147483647"
+}
+~~~
+
+#### Usuario inexistente — HTTP 404
+
+~~~json
+{
+    "msg": "El usuario no existe"
+}
+~~~
+
+#### JSON inválido — HTTP 400
+
+~~~json
+{
+    "msg": "JSON inválido"
+}
+~~~
+
+#### Datos inválidos — HTTP 400
+
+La respuesta contiene el mensaje "Datos inválidos"
+y una lista denominada errores con los detalles
+generados por Pydantic.
+
+Los errores se convierten a estructuras compatibles
+con JSON mediante json.loads(e.json()).
+
+Se contemplan los siguientes escenarios:
+
+- Campos obligatorios ausentes.
+- Campos adicionales no permitidos.
+- Tipos de datos incompatibles.
+- Username vacío o compuesto únicamente por espacios.
+- Username superior a 80 caracteres.
+- Correo electrónico inválido.
+- Correo electrónico superior a 120 caracteres.
+- Cuerpo JSON incompatible con el schema.
+
+#### Tipo de contenido no admitido — HTTP 415
+
+~~~json
+{
+    "msg": "El Content-Type debe ser application/json"
+}
+~~~
+
+#### Username duplicado — HTTP 409
+
+~~~json
+{
+    "msg": "El nombre de usuario ya existe"
+}
+~~~
+
+#### Email duplicado — HTTP 409
+
+~~~json
+{
+    "msg": "El correo ya existe"
+}
+~~~
+
+#### Conflicto de integridad — HTTP 409
+
+~~~json
+{
+    "msg": "Conflicto de integridad en la base de datos"
+}
+~~~
+
+#### Control de duplicados
+
+Las consultas de duplicidad excluyen el identificador
+del usuario que se está actualizando.
+
+Esto permite conservar su username y su email actuales
+si no pertenecen también a otro usuario.
+
+El username se verifica antes que el correo electrónico.
+
+La comprobación previa no sustituye las restricciones
+de unicidad de la base de datos.
+
+#### Persistencia y rollback
+
+Después de validar los datos y verificar duplicados,
+se asignan los nuevos valores de username y email.
+
+La persistencia se realiza mediante db.session.commit().
+
+Si ocurre una excepción IntegrityError dentro del
+bloque de actualización, se ejecuta db.session.rollback().
+
+El resource identifica las siguientes restricciones:
+
+| Restricción | Mensaje HTTP 409 |
+|---|---|
+| users_username_key | El nombre de usuario ya existe |
+| users_email_key | El correo ya existe |
+| Otra o no identificada | Conflicto de integridad en la base de datos |
+
+#### Orden de procesamiento
+
+1. Validar el rango del identificador.
+2. Consultar el usuario.
+3. Procesar el cuerpo JSON.
+4. Validar mediante UserUpdate.
+5. Verificar duplicidad del username.
+6. Verificar duplicidad del email.
+7. Asignar los datos normalizados.
+8. Ejecutar commit.
+9. Serializar la respuesta mediante UserResponse.
+
+#### Implementación técnica
+
+- Resource: UserDetailResource.
+- Modelo: UserModel.
+- Schema de entrada: UserUpdate.
+- Schema de respuesta: UserResponse.
+- Ruta Flask: `/api/users/<int:id>`.
+- Consulta mediante db.session.get(UserModel, id).
+- Persistencia mediante db.session.commit().
+- Manejo de IntegrityError mediante rollback.
+- Serialización mediante model_validate() con
+  from_attributes=True y model_dump(mode="json").
+
+#### Limitaciones y consideraciones de seguridad
+
+- El método no implementa autenticación ni autorización.
+- Debe mantenerse en el entorno local de desarrollo
+  hasta incorporar controles de acceso adecuados.
+- No permite actualizar contraseñas ni roles.
+- No implementa actualizaciones parciales mediante PATCH.
+- EmailStr no garantiza la existencia real del buzón.
+- La normalización del dominio no implica que todo
+  el correo sea insensible a mayúsculas y minúsculas.
+- No se modifican los identificadores de usuarios.
+- Los errores no contemplados explícitamente por el
+  resource no forman parte de los retornos controlados.
 
 
 ### Pruebas de consulta individual de usuarios
@@ -4808,15 +5053,29 @@ generados por Pydantic.
 
 | Código HTTP | Significado |
 |---|---|
-| 200 | Consulta exitosa |
+| 200 | Consulta o actualización exitosa |
 | 201 | Registro creado |
-| 400 | Datos inválidos |
-| 404 | Recurso relacionado no encontrado |
+| 400 | Datos inválidos, JSON inválido o identificador fuera de rango |
+| 404 | Recurso solicitado o relacionado no encontrado |
+| 405 | Método HTTP no permitido |
 | 409 | Conflicto de datos o integridad |
+| 415 | Tipo de contenido no admitido |
 
-Estos códigos corresponden a las respuestas explícitas
-de los resources y no representan todos los posibles
+Estos códigos resumen las respuestas documentadas
+de la API y no representan todos los posibles
 errores del servidor.
+
+Las respuestas HTTP 405 se generan cuando Flask
+rechaza un método no permitido para una ruta.
+
+El código HTTP 415 también se contempla explícitamente
+en los resources que controlan el tipo de contenido
+de las solicitudes JSON, como PUT de usuarios.
+
+La estructura de los errores puede variar según
+su origen. Los resources pueden utilizar la clave
+msg, mientras que Flask-RESTful puede utilizar
+la clave message.
 
 ## 8. Orden recomendado de registro
 
@@ -4904,8 +5163,8 @@ y deben reemplazarse por los valores reales.
 - [x] Superar 30 pruebas de regresion e integridad de PUT productos.
 - [x] Completar la documentacion de PUT productos.
 - [x] Realizar commit, push y sincronizacion de PUT productos.
-- [ ] Implementar actualizacion de usuarios mediante PUT.
-- [ ] Implementar actualización de registros.
+- [x] Implementar actualizacion de usuarios mediante PUT.
+- [x] Implementar actualización de registros mediante PUT.
 - [ ] Implementar eliminación de registros.
 - [ ] Implementar filtros y paginación.
 - [x] Mejorar la validación del correo electrónico en usuarios.
@@ -5041,20 +5300,21 @@ y la limpieza controlada de los datos de prueba.
 | Actualizacion de categorias mediante PUT | 30 | 40 | 20 | 90 |
 | Actualizacion de proveedores mediante PUT | 60 | 66 | 22 | 148 |
 | Actualizacion de productos mediante PUT | 90 | 80 | 30 | 200 |
-| Total | 180 | 243 | 120 | 543 |
+| Actualizacion de usuarios mediante PUT | 50 | 65 | 25 | 140 |
+| Total | 230 | 308 | 145 | 683 |
 
 Resumen de resultados:
 
-- Pruebas ejecutadas: 543.
-- Pruebas superadas: 543.
+- Pruebas ejecutadas: 683.
+- Pruebas superadas: 683.
 - Pruebas fallidas: 0.
 - Porcentaje de éxito: 100 %.
 
 Este balance corresponde a la implementacion
 de las consultas individuales de categorias,
 proveedores, productos y usuarios por ID,
-y a la actualizacion de categorias, proveedores
-y productos mediante PUT.
+y a la actualizacion de categorias, proveedores,
+productos y usuarios mediante PUT.
 
 ### Balance general acumulado
 
@@ -5071,12 +5331,13 @@ y productos mediante PUT.
 | Actualizacion de categorias mediante PUT | 30 | 40 | 20 | 90 |
 | Actualizacion de proveedores mediante PUT | 60 | 66 | 22 | 148 |
 | Actualizacion de productos mediante PUT | 90 | 80 | 30 | 200 |
-| Total | 329 | 301 | 151 | 781 |
+| Actualizacion de usuarios mediante PUT | 50 | 65 | 25 | 140 |
+| Total | 379 | 366 | 176 | 921 |
 
 Resumen general:
 
-- Pruebas ejecutadas: 781.
-- Pruebas superadas: 781.
+- Pruebas ejecutadas: 921.
+- Pruebas superadas: 921.
 - Pruebas fallidas: 0.
 - Porcentaje de éxito: 100 %.
 

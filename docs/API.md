@@ -4,6 +4,8 @@
 
 ElectroStock API proporciona servicios REST para la gestión
 de productos, categorías, proveedores y usuarios.
+También incorpora almacenamiento de imágenes
+de productos mediante Cloudinary.
 
 ### URL base local
 
@@ -13,8 +15,10 @@ La URL corresponde al puerto predeterminado de Flask.
 
 ### Formato de comunicación
 
-- Formato de datos: JSON.
-- Content-Type: application/json.
+- Formato de datos CRUD: JSON.
+- Content-Type CRUD: application/json.
+- Carga de imágenes: multipart/form-data.
+- Autenticación de imágenes: JWT mediante Bearer token.
 - Validación de datos: Pydantic.
 - Persistencia: SQLAlchemy.
 
@@ -81,6 +85,19 @@ dependencias existentes o en la biblioteca estándar de Python.
 No se requieren nuevas dependencias, modificaciones
 en requirements.txt ni migraciones de base de datos.
 
+### Dependencias de almacenamiento de imágenes
+
+- cloudinary==1.48.0
+- pillow==13.0.0
+- Flask-JWT-Extended==4.7.4
+
+Cloudinary gestiona el almacenamiento remoto de imágenes.
+Pillow valida el contenido binario y las dimensiones.
+Flask-JWT-Extended protege el endpoint de carga.
+
+La configuración se realiza mediante variables de entorno.
+Consultar la sección 12 para el contrato completo.
+
 ## 2. Resumen de endpoints
 
 | Método | Endpoint | Descripción |
@@ -105,6 +122,7 @@ en requirements.txt ni migraciones de base de datos.
 | GET | /api/users/{id} | Consultar usuario por ID |
 | PUT | /api/users/{id} | Actualizar usuario por ID |
 | DELETE | /api/users/{id} | Eliminar usuario por ID |
+| POST | /api/imagenes | Almacenar imagen de producto mediante JWT |
 
 ## 3. Categorías
 
@@ -5689,12 +5707,16 @@ generados por Pydantic.
 | Código HTTP | Significado |
 |---|---|
 | 200 | Consulta, actualización o eliminación exitosa |
-| 201 | Registro creado |
+| 201 | Registro creado o imagen almacenada |
 | 400 | Datos inválidos, JSON inválido o identificador fuera de rango |
+| 401 | JWT ausente o expirado en el endpoint de imágenes |
 | 404 | Recurso solicitado o relacionado no encontrado |
 | 405 | Método HTTP no permitido |
 | 409 | Conflicto de datos, registros asociados o integridad |
+| 413 | Archivo o solicitud demasiado grande |
 | 415 | Tipo de contenido no admitido |
+| 422 | JWT inválido en el endpoint de imágenes |
+| 502 | Error del proveedor de almacenamiento |
 
 Estos códigos resumen las respuestas documentadas
 de la API y no representan todos los posibles
@@ -5721,6 +5743,13 @@ el resource ejecuta rollback de la transacción.
 
 DELETE no requiere un cuerpo JSON.
 
+El endpoint de imágenes puede devolver errores de JWT
+con la clave msg. Los errores generados por Flask o
+Flask-RESTful pueden presentar una estructura diferente.
+
+Consultar la sección 12 para las validaciones de archivos
+y los códigos específicos de almacenamiento.
+
 ## 8. Orden recomendado de registro
 
 Para registrar productos correctamente:
@@ -5728,8 +5757,10 @@ Para registrar productos correctamente:
 1. Crear una categoría.
 2. Crear un proveedor.
 3. Obtener los identificadores de ambos registros.
-4. Crear un producto utilizando dichos identificadores.
-5. Consultar la lista de productos.
+4. Opcionalmente, cargar una imagen mediante POST /api/imagenes.
+5. Crear el producto utilizando dichos identificadores y,
+   cuando corresponda, la imagen_url devuelta por Cloudinary.
+6. Consultar la lista de productos.
 
 Los identificadores de los ejemplos son ilustrativos
 y deben reemplazarse por los valores reales.
@@ -5748,6 +5779,10 @@ No existe eliminación en cascada.
 
 La eliminación física debe realizarse únicamente
 sobre registros cuya eliminación esté autorizada.
+
+La eliminación de un producto no elimina automáticamente
+su imagen de Cloudinary. El reemplazo de imagen_url tampoco
+elimina el archivo anterior.
 
 ## 9. Mejoras pendientes
 
@@ -5883,7 +5918,24 @@ sobre registros cuya eliminación esté autorizada.
 - [x] Verificar el manejo de IntegrityError simulado en usuarios.
 - [ ] Verificar el manejo de IntegrityError simulado en proveedores.
 - [ ] Verificar conflictos reales de integridad y concurrencia.
-- [ ] Implementar autenticación y autorización.
+- [x] Configurar Cloudinary mediante variables de entorno.
+- [x] Implementar el servicio de almacenamiento de imágenes.
+- [x] Implementar POST /api/imagenes.
+- [x] Proteger el endpoint de imágenes mediante JWT.
+- [x] Validar formatos y contenido binario mediante Pillow.
+- [x] Controlar límites de tamaño y resolución de imágenes.
+- [x] Validar la carga y eliminación real en Cloudinary.
+- [x] Verificar la compatibilidad de imagen_url con el CRUD.
+- [x] Completar las pruebas de integración y regresión Cloudinary.
+- [ ] Implementar inicio de sesión y emisión de tokens.
+- [ ] Completar autenticación y autorización de los recursos CRUD.
+- [ ] Implementar autorización mediante roles y permisos.
+- [ ] Gestionar la propiedad de las imágenes y sus public_id.
+- [ ] Implementar limpieza controlada de imágenes huérfanas.
+- [ ] Implementar eliminación de imágenes reemplazadas.
+- [ ] Implementar limitación de frecuencia de cargas.
+- [ ] Revisar permisos mínimos y rotación de credenciales.
+- [ ] Evaluar límites acumulados para imágenes animadas.
 - [ ] Implementar una suite permanente de pruebas automatizadas.
 - [ ] Integrar la API con el frontend.
 
@@ -6060,20 +6112,386 @@ ni una medición de cobertura del código.
 
 - Recursos con CRUD completo: 4 de 4.
 - Capacidades CRUD implementadas: 16 de 16.
-- Rutas API distintas: 8.
-- Operaciones HTTP explícitas: 20.
+- Rutas API distintas: 9.
+- Operaciones HTTP explícitas: 21.
 - GET: 8.
-- POST: 4.
+- POST: 5.
 - PUT: 4.
 - DELETE: 4.
+- Endpoint adicional de almacenamiento: POST /api/imagenes.
 
 El alcance CRUD no implica que el sistema completo
 esté listo para producción.
 
-Permanecen pendientes la autenticación, autorización,
+El endpoint de imágenes requiere JWT. Permanecen pendientes
+la autenticación integral, emisión de tokens, autorización,
 paginación, filtros, pruebas permanentes y frontend.
+
+### Balance de integración Cloudinary
+
+| Actividad | Comprobaciones aprobadas |
+|---|---:|
+| Conexión y operaciones iniciales | 7 |
+| Configuración centralizada | 13 |
+| Servicio Cloudinary | 21 |
+| Resource de imágenes | 12 |
+| Registro del endpoint y JWT | 47 |
+| Validación funcional simulada | 45 |
+| Integración real Flask y Cloudinary | 20 |
+| Compatibilidad con CRUD productos | 24 |
+| Integración real con PostgreSQL | 37 |
+| Regresión general y auditoría final | 71 |
+| Total | 297 |
+
+Se aprobaron las 297 comprobaciones del balance consolidado
+de implementación Cloudinary.
+
+El balance excluye ejecuciones preliminares fallidas
+e inspecciones informativas. Incluye comprobaciones
+funcionales, estructurales y de regresión.
+
+No representa 297 casos independientes ni cobertura
+completa del código.
+
+Este balance se conserva separado del corte histórico
+de 4114 verificaciones de la actividad 12.8.2.
 
 ## 11. Documentación relacionada
 
 - [README principal](../README.md)
 - [Guía de desarrollo](GUIA_DESARROLLO.md)
+
+## 12. Integración con Cloudinary
+
+### 12.1. Arquitectura de almacenamiento
+
+ElectroStock utiliza Cloudinary para almacenar archivos
+de imágenes y PostgreSQL para almacenar los datos
+de los productos, incluyendo imagen_url.
+
+Componentes de implementación:
+
+- app.py: configuración centralizada de Cloudinary y JWT.
+- utils/cloudinary_service.py: almacenamiento y eliminación interna.
+- utils/api.py: manejo compatible de excepciones JWT.
+- resources/imagenResource.py: validación y carga HTTP.
+- resources/__init__.py: exportación del Resource.
+- router/__init__.py: registro del endpoint.
+- requirements.txt: dependencias.
+- .env.copy: plantilla de configuración.
+
+El almacenamiento de archivos y el registro de productos
+son operaciones independientes. No constituyen una única
+transacción distribuida.
+
+### 12.2. Dependencias y configuración
+
+Versiones utilizadas durante la implementación:
+
+| Dependencia | Versión |
+|---|---|
+| Flask | 3.1.3 |
+| Flask-RESTful | 0.3.10 |
+| Flask-JWT-Extended | 4.7.4 |
+| Cloudinary | 1.48.0 |
+| Pillow | 13.0.0 |
+| Pydantic | 2.13.4 |
+| SQLAlchemy | 2.0.51 |
+
+Variables de entorno:
+
+| Variable | Descripción |
+|---|---|
+| CLOUDINARY_CLOUD_NAME | Nombre del entorno Cloudinary |
+| CLOUDINARY_API_KEY | Identificador de la clave API |
+| CLOUDINARY_API_SECRET | Secreto de la clave API |
+| JWT_SECRET_KEY | Secreto de firma JWT |
+| DATABASE_URL | Conexión de base de datos |
+| DEBUG | Configuración del modo de depuración |
+
+Ejemplo de configuración Cloudinary:
+
+~~~dotenv
+CLOUDINARY_CLOUD_NAME=tu_cloud_name
+CLOUDINARY_API_KEY=tu_api_key
+CLOUDINARY_API_SECRET=tu_api_secret
+~~~
+
+Los valores son marcadores ilustrativos.
+
+Las credenciales reales deben configurarse localmente
+en .env o mediante variables seguras del entorno.
+
+El archivo .env no debe publicarse en Git.
+La configuración de Cloudinary utiliza secure=True.
+
+### 12.3. Autenticación JWT
+
+El endpoint de imágenes utiliza jwt_required().
+
+Cabecera requerida:
+
+~~~text
+Authorization: Bearer <TOKEN_JWT>
+~~~
+
+Los tokens de acceso tienen una duración configurada
+de una hora y se reciben mediante cabeceras HTTP.
+
+La clase ElectroStockApi permite que Flask-JWT-Extended
+gestione sus excepciones sin convertirlas indebidamente
+en errores HTTP 500 de Flask-RESTful.
+
+Durante las pruebas se generaron tokens mediante
+create_access_token dentro del contexto de Flask.
+
+Todavía no existe un endpoint de inicio de sesión
+ni un flujo completo de emisión de tokens para clientes.
+
+La validación JWT no implica autorización por roles
+ni control de propiedad de imágenes.
+
+Los recursos CRUD existentes no quedan protegidos
+automáticamente por incorporar JWT al endpoint de imágenes.
+
+### 12.4. POST /api/imagenes
+
+Almacena una imagen de producto en Cloudinary.
+
+| Propiedad | Valor |
+|---|---|
+| Método | POST |
+| Ruta | /api/imagenes |
+| Autenticación | JWT |
+| Content-Type | multipart/form-data |
+| Campo requerido | imagen |
+| Respuesta exitosa | HTTP 201 |
+
+El campo imagen debe contener un archivo válido.
+
+El identificador remoto se genera mediante UUID hexadecimal
+de 32 caracteres, utilizando el prefijo:
+
+~~~text
+electrostock/productos/
+~~~
+
+El public_id no implica necesariamente una carpeta física
+de Media Library en entornos Cloudinary con carpetas dinámicas.
+
+La carga utiliza resource_type=image, overwrite=False
+y unique_filename=False.
+
+### 12.5. Validación de archivos
+
+| Restricción | Valor |
+|---|---|
+| Extensiones permitidas | jpg, jpeg, png, webp |
+| Tamaño máximo del archivo | 5 MiB |
+| Tamaño máximo de la solicitud | 6 MiB |
+| Resolución máxima validada | 20000000 píxeles |
+| Archivo vacío | No permitido |
+| Contenido binario inválido | No permitido |
+| Extensión y contenido diferentes | No permitido |
+
+Las extensiones se normalizan a minúsculas.
+
+Pillow comprueba el formato real, las dimensiones,
+la integridad y la decodificación de la imagen.
+
+La resolución se comprueba mediante ancho por alto.
+
+El límite de resolución no constituye un límite acumulado
+de todos los fotogramas de imágenes animadas.
+
+### 12.6. Respuestas HTTP
+
+| Código | Descripción |
+|---|---|
+| 201 | Imagen almacenada correctamente |
+| 400 | Archivo ausente, vacío, inválido o resolución excesiva |
+| 401 | JWT ausente o expirado |
+| 405 | Método HTTP no permitido |
+| 413 | Archivo o solicitud demasiado grande |
+| 415 | Content-Type diferente de multipart/form-data |
+| 422 | JWT inválido |
+| 502 | Error controlado de Cloudinary |
+
+Ejemplo ilustrativo de respuesta HTTP 201:
+
+~~~json
+{
+  "public_id": "electrostock/productos/0123456789abcdef0123456789abcdef",
+  "imagen_url": "https://res.cloudinary.com/demo/image/upload/electrostock/productos/0123456789abcdef0123456789abcdef.png",
+  "formato": "png",
+  "ancho": 32,
+  "alto": 32,
+  "bytes": 100
+}
+~~~
+
+Los valores anteriores son ilustrativos y no representan
+una imagen real disponible.
+
+Mensajes de validación implementados:
+
+- Debe proporcionar una imagen
+- Debe seleccionar un archivo
+- Formato de imagen no permitido
+- El archivo está vacío
+- La imagen no debe superar los 5 MiB
+- El contenido no coincide con la extensión
+- La resolución de la imagen es demasiado grande
+- El archivo no contiene una imagen válida
+- El Content-Type debe ser multipart/form-data
+- No se pudo almacenar la imagen
+
+Ejemplo de error HTTP 502:
+
+~~~json
+{
+  "msg": "No se pudo almacenar la imagen"
+}
+~~~
+
+Los errores internos de Cloudinary no se exponen
+directamente al cliente en esta respuesta controlada.
+
+Los errores JWT y los generados por Flask pueden
+presentar mensajes y estructuras diferentes.
+
+### 12.7. Ejemplo de solicitud
+
+Con el servidor Flask iniciado y un JWT válido disponible
+en la variable TOKEN_JWT:
+
+~~~bash
+curl -X POST http://127.0.0.1:5000/api/imagenes \
+  -H "Authorization: Bearer $TOKEN_JWT" \
+  -F "imagen=@producto.png"
+~~~
+
+curl genera automáticamente la cabecera multipart/form-data
+y su delimitador correspondiente.
+
+No se debe incorporar el secreto JWT en el frontend
+ni confundirlo con un token de acceso.
+
+### 12.8. Integración con productos
+
+Flujo recomendado:
+
+1. Obtener un token válido mediante un mecanismo autorizado.
+2. Seleccionar una imagen.
+3. Enviar la imagen a POST /api/imagenes.
+4. Obtener imagen_url de la respuesta HTTP 201.
+5. Enviar imagen_url mediante POST /api/productos.
+6. Consultar el producto mediante GET.
+
+Ejemplo ilustrativo de cuerpo JSON:
+
+~~~json
+{
+  "nombre": "Motor eléctrico",
+  "codigo": "MOTOR-001",
+  "descripcion": "Motor de prueba",
+  "precio": 25.50,
+  "stock": 10,
+  "imagen_url": "https://res.cloudinary.com/demo/image/upload/producto.png",
+  "categoria_id": 1,
+  "proveedor_id": 1
+}
+~~~
+
+Los identificadores y la URL deben reemplazarse
+por valores válidos del entorno correspondiente.
+
+Para actualizar la imagen se utiliza PUT /api/productos/{id}
+con los campos requeridos del producto y la nueva imagen_url.
+
+El campo imagen_url:
+
+- Es opcional.
+- Permite null.
+- Admite URL HTTP o HTTPS.
+- Tiene una longitud máxima de 500 caracteres.
+- Se almacena como String(500) en el modelo Producto.
+
+El método POST recibe imagen_url mediante
+Producto(**data.model_dump()).
+
+El método PUT asigna explícitamente data.imagen_url.
+
+No se requirieron cambios en el modelo, schema,
+Resource CRUD ni migraciones de productos.
+
+El CRUD no restringe las URL exclusivamente a Cloudinary
+ni comprueba que una imagen pertenezca al usuario.
+
+### 12.9. Eliminación interna de imágenes
+
+El servicio incorpora eliminar_imagen(public_id).
+
+La función valida el prefijo electrostock/productos/
+y un identificador hexadecimal de 32 caracteres.
+
+La eliminación utiliza resource_type=image e invalidate=True.
+
+La función devuelve True cuando Cloudinary confirma
+el resultado ok y False para otros resultados.
+
+No existe un endpoint DELETE /api/imagenes.
+
+Eliminar un producto, retirar imagen_url o reemplazarla
+no ejecuta automáticamente eliminar_imagen.
+
+La propiedad, persistencia de public_id y limpieza
+de archivos huérfanos requieren una etapa posterior.
+
+### 12.10. Pruebas funcionales y regresión
+
+Se aprobaron 297 comprobaciones consolidadas
+de implementación, integración y regresión.
+
+Consultar el desglose de la sección 10.
+
+Las pruebas incluyeron:
+
+- Configuración y conexión con Cloudinary.
+- Simulación de almacenamiento y eliminación.
+- Validación de archivos inválidos y formatos permitidos.
+- Validación de JWT y métodos HTTP.
+- Carga real de una imagen PNG.
+- Verificación remota de metadatos.
+- Eliminación y confirmación de ausencia de la imagen temporal.
+- Compatibilidad con el CRUD de productos.
+- Integración con PostgreSQL.
+- Regresión de endpoints existentes.
+- Auditoría de dependencias y archivos Git.
+
+Las comprobaciones de esta etapa no equivalen
+a una suite permanente de pruebas automatizadas.
+
+### 12.11. Seguridad y limitaciones
+
+La integración se encuentra validada en desarrollo.
+No constituye una certificación de preparación para producción.
+
+Permanecen pendientes:
+
+- Inicio de sesión y emisión de tokens para clientes.
+- Autenticación integral y autorización por roles.
+- Control de propiedad de las imágenes.
+- Persistencia y asociación segura de public_id.
+- Limpieza de imágenes huérfanas.
+- Gestión de imágenes reemplazadas.
+- Limitación de frecuencia de solicitudes.
+- Evaluación de imágenes animadas.
+- Revisión de permisos mínimos de Cloudinary.
+- Confirmación de rotación de credenciales expuestas.
+- Suite permanente de pruebas automatizadas.
+- Integración con el frontend.
+
+Las referencias anteriores a ausencia de autenticación
+en los recursos CRUD conservan su alcance histórico
+y no contradicen la protección JWT del endpoint de imágenes.

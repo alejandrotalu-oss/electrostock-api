@@ -92,6 +92,7 @@ en requirements.txt ni migraciones de base de datos.
 | GET | /api/productos | Listar productos |
 | POST | /api/productos | Crear producto |
 | GET | /api/productos/{id} | Consultar producto por ID |
+| PUT | /api/productos/{id} | Actualizar producto por ID |
 | GET | /api/proveedores | Listar proveedores |
 | POST | /api/proveedores | Crear proveedor |
 | GET | /api/proveedores/{id} | Consultar proveedor por ID |
@@ -2768,7 +2769,7 @@ ProductoResponse.model_validate(
 Esta serializacion conserva la precision decimal,
 los valores null y los identificadores enteros.
 
-El endpoint es de solo lectura y no realiza
+El metodo GET es de solo lectura y no realiza
 operaciones de creacion, actualizacion o eliminacion.
 
 #### Metodos HTTP permitidos
@@ -2776,6 +2777,7 @@ operaciones de creacion, actualizacion o eliminacion.
 Actualmente, la ruta individual admite:
 
 - GET.
+- PUT.
 - HEAD.
 - OPTIONS.
 
@@ -2788,10 +2790,367 @@ HTTP 405 METHOD NOT ALLOWED.
 }
 ~~~
 
-La cabecera Allow contiene GET, HEAD y OPTIONS.
+La cabecera Allow contiene GET, PUT, HEAD y OPTIONS.
+El orden de los metodos puede variar.
 
-Las operaciones de actualizacion y eliminacion
-se implementaran en etapas posteriores.
+La actualizacion mediante PUT ya se encuentra implementada.
+La eliminacion mediante DELETE y la actualizacion parcial
+mediante PATCH permanecen pendientes.
+
+### PUT /api/productos/{id}
+
+Actualiza completamente los datos editables de un producto
+existente mediante su identificador.
+
+La operacion conserva el ID original del producto
+y no crea un nuevo registro cuando el ID no existe.
+
+#### Endpoint
+
+~~~http
+PUT /api/productos/{id}
+Content-Type: application/json
+~~~
+
+#### Parametro de ruta
+
+| Parametro | Tipo | Restriccion |
+|---|---|---|
+| id | integer | Entre 1 y 2147483647 |
+
+El identificador debe encontrarse dentro del rango
+positivo admitido por INTEGER de PostgreSQL.
+
+Un ID igual a cero o superior a 2147483647
+devuelve HTTP 400.
+
+Un ID valido que no corresponde a un producto existente
+devuelve HTTP 404.
+
+Los identificadores negativos, decimales o no numericos
+no coinciden con el convertidor entero de Flask
+y devuelven HTTP 404 desde el enrutador.
+
+Los identificadores con ceros iniciales pueden ser
+interpretados como el entero correspondiente.
+
+#### Cuerpo de la solicitud
+
+El cuerpo debe contener un objeto JSON.
+
+Se admite application/json y los tipos application/*+json
+reconocidos por Flask.
+
+| Campo | Tipo | Obligatorio | Validacion |
+|---|---|---|---|
+| nombre | string | Si | Entre 1 y 150 caracteres |
+| codigo | string | Si | Entre 1 y 50 caracteres, unico |
+| descripcion | string o null | No | Entre 1 y 500 caracteres cuando se proporciona |
+| precio | Decimal | Si | Mayor o igual a cero, maximo 10 digitos y 2 decimales |
+| stock | integer | Si | Entre 0 y 2147483647, entero estricto |
+| imagen_url | string o null | No | URL HTTP o HTTPS, maximo 500 caracteres |
+| categoria_id | integer | Si | Entre 1 y 2147483647, entero estricto |
+| proveedor_id | integer | Si | Entre 1 y 2147483647, entero estricto |
+
+#### Reglas de validacion
+
+- Se eliminan los espacios exteriores de los campos de texto.
+- Los campos de texto obligatorios no pueden quedar vacios.
+- Los campos opcionales de texto no admiten cadenas vacias.
+- El precio debe ser un Decimal finito y no negativo.
+- El precio maximo permitido es 99999999.99.
+- El precio admite valores numericos y cadenas numericas
+  compatibles con las validaciones de Decimal.
+- No se admiten NaN, Infinity ni -Infinity como precio.
+- El stock y las claves foraneas utilizan enteros estrictos.
+- No se admiten booleanos, cadenas ni valores flotantes
+  para los campos enteros estrictos.
+- La URL de imagen debe utilizar HTTP o HTTPS.
+- La URL se normaliza mediante HttpUrl de Pydantic.
+- La URL normalizada tampoco puede superar 500 caracteres.
+- Los campos adicionales se rechazan mediante extra="forbid".
+- El ID del producto no puede incluirse en el cuerpo.
+- La categoria y el proveedor deben existir en la base de datos.
+
+#### Actualizacion completa
+
+PUT utiliza una semantica de reemplazo completo
+de los ocho campos editables.
+
+Los seis campos obligatorios deben estar presentes
+en cada solicitud.
+
+Los campos descripcion e imagen_url pueden omitirse
+o enviarse explicitamente como null.
+
+Cuando se omiten, su valor se reemplaza por null.
+No se conserva automaticamente el valor anterior.
+
+El campo stock es obligatorio en PUT.
+
+Esta regla no modifica el comportamiento de POST,
+donde stock conserva su valor predeterminado de cero.
+
+No se admite actualizacion parcial mediante PATCH.
+
+#### Ejemplo de solicitud
+
+~~~json
+{
+    "nombre": "Contactor Schneider 25A actualizado",
+    "codigo": "CONT-001",
+    "descripcion": "Contactor trifasico industrial",
+    "precio": "175.50",
+    "stock": 20,
+    "imagen_url": "https://example.com/contactor.jpg",
+    "categoria_id": 1,
+    "proveedor_id": 1
+}
+~~~
+
+El ejemplo corresponde a una solicitud ilustrativa
+dirigida al producto con ID 1.
+
+No representa una modificacion permanente
+de los registros utilizados durante las pruebas.
+
+#### Respuesta exitosa - HTTP 200
+
+~~~json
+{
+    "id": 1,
+    "nombre": "Contactor Schneider 25A actualizado",
+    "codigo": "CONT-001",
+    "descripcion": "Contactor trifasico industrial",
+    "precio": "175.50",
+    "stock": 20,
+    "imagen_url": "https://example.com/contactor.jpg",
+    "categoria_id": 1,
+    "proveedor_id": 1
+}
+~~~
+
+La respuesta utiliza ProductoResponse.
+
+El precio se serializa como una cadena decimal
+para conservar la precision monetaria.
+
+El identificador original permanece inalterado.
+
+#### Respuestas HTTP
+
+| Codigo | Significado | Motivo |
+|---|---|---|
+| 200 | OK | Producto actualizado correctamente |
+| 400 | Bad Request | ID fuera de rango, JSON invalido o datos invalidos |
+| 404 | Not Found | Producto, categoria o proveedor inexistente |
+| 405 | Method Not Allowed | Metodo no registrado para la ruta solicitada |
+| 409 | Conflict | Codigo duplicado o conflicto de integridad |
+| 415 | Unsupported Media Type | Content-Type no admitido |
+
+#### ID fuera de rango - HTTP 400
+
+~~~json
+{
+    "msg": "El ID debe estar entre 1 y 2147483647"
+}
+~~~
+
+#### JSON malformado - HTTP 400
+
+~~~json
+{
+    "msg": "JSON inválido"
+}
+~~~
+
+#### Datos invalidos - HTTP 400
+
+La respuesta contiene el mensaje general
+y los detalles de validacion de Pydantic.
+
+Ejemplo representativo cuando se omite stock:
+
+~~~json
+{
+    "msg": "Datos inválidos",
+    "errores": [
+        {
+            "type": "missing",
+            "loc": ["stock"],
+            "msg": "Field required"
+        }
+    ]
+}
+~~~
+
+El ejemplo muestra los campos principales del error.
+La respuesta real puede incluir input, url y otros
+detalles generados por Pydantic.
+
+#### Producto inexistente - HTTP 404
+
+~~~json
+{
+    "msg": "El producto no existe"
+}
+~~~
+
+#### Categoria inexistente - HTTP 404
+
+~~~json
+{
+    "msg": "La categoría no existe"
+}
+~~~
+
+#### Proveedor inexistente - HTTP 404
+
+~~~json
+{
+    "msg": "El proveedor no existe"
+}
+~~~
+
+#### Codigo duplicado - HTTP 409
+
+~~~json
+{
+    "msg": "El código del producto ya existe"
+}
+~~~
+
+El producto puede conservar su propio codigo.
+
+La comprobacion de unicidad excluye el ID
+del producto que se esta actualizando.
+
+La normalizacion de espacios se realiza antes
+de comprobar si el codigo esta duplicado.
+
+No se aplica una conversion automatica
+a mayusculas o minusculas.
+
+#### Conflicto de integridad - HTTP 409
+
+~~~json
+{
+    "msg": "Conflicto de integridad en la base de datos"
+}
+~~~
+
+Si ocurre IntegrityError durante la actualizacion,
+se ejecuta db.session.rollback().
+
+Cuando PostgreSQL identifica la restriccion
+productos_codigo_key, se devuelve el mensaje
+especifico de codigo duplicado.
+
+Los demas conflictos de integridad devuelven
+el mensaje generico correspondiente.
+
+#### Content-Type no admitido - HTTP 415
+
+~~~json
+{
+    "msg": "El Content-Type debe ser application/json"
+}
+~~~
+
+#### Orden de procesamiento
+
+1. Validar el rango del identificador.
+2. Consultar el producto existente.
+3. Validar Content-Type y analizar el JSON.
+4. Validar el cuerpo mediante ProductoUpdate.
+5. Comprobar la unicidad del codigo excluyendo el ID actual.
+6. Verificar la existencia de la categoria.
+7. Verificar la existencia del proveedor.
+8. Asignar los ocho campos editables.
+9. Ejecutar commit o rollback ante IntegrityError.
+10. Serializar el producto actualizado mediante ProductoResponse.
+
+El orden determina la respuesta cuando una solicitud
+contiene varios errores simultaneamente.
+
+Por ejemplo, un producto inexistente devuelve HTTP 404
+antes de validar el cuerpo de la solicitud.
+
+Si el codigo esta duplicado y las referencias no existen,
+se devuelve primero HTTP 409.
+
+Si la categoria y el proveedor no existen,
+se devuelve primero el error de categoria.
+
+#### Integridad referencial
+
+El producto conserva su clave primaria.
+
+Los campos categoria_id y proveedor_id pueden cambiar
+si las nuevas referencias existen.
+
+La operacion no modifica los registros de categorias
+ni proveedores asociados.
+
+Las restricciones fisicas de PostgreSQL se conservan:
+
+- productos_codigo_key.
+- productos_categoria_id_fkey.
+- productos_proveedor_id_fkey.
+- ck_producto_precio.
+- ck_producto_stock.
+
+No se requieren migraciones para esta implementacion.
+
+#### Idempotencia
+
+Repetir una solicitud PUT valida con los mismos datos
+produce el mismo estado final del producto,
+si no existen cambios concurrentes u otros conflictos.
+
+La operacion no incrementa el stock automaticamente
+ni crea registros adicionales.
+
+No se implementa upsert.
+
+#### Implementacion tecnica
+
+El schema ProductoUpdate hereda de ProductoCreate.
+
+Conserva las validaciones existentes y redefine stock
+como obligatorio, sin valor predeterminado.
+
+La configuracion extra="forbid" rechaza campos adicionales.
+
+El metodo put se implementa en ProductoDetailResource,
+dentro de resources/productoResource.py.
+
+La ruta individual existente se reutiliza sin modificar
+el registro de rutas en router/__init__.py.
+
+#### Metodos HTTP permitidos
+
+La ruta individual admite:
+
+- GET.
+- PUT.
+- HEAD.
+- OPTIONS.
+
+La ruta de coleccion conserva GET, POST, HEAD y OPTIONS.
+
+DELETE y PATCH permanecen pendientes.
+
+#### Limitaciones actuales
+
+- No se implementa autenticacion ni autorizacion.
+- No se implementa control de versiones de registros.
+- No se implementa bloqueo optimista.
+- No se garantiza la resolucion de actualizaciones concurrentes.
+- No se verifica la disponibilidad real de la URL de imagen.
+- No se comprueba que la URL apunte a una imagen.
+- No se modifica la normalizacion de registros historicos.
+- No se modifica el contrato de POST productos.
 
 ### POST /api/productos
 
@@ -3502,6 +3861,10 @@ en el endpoint individual.
 La cabecera Allow confirma los metodos
 GET, HEAD y OPTIONS disponibles.
 
+Las verificaciones anteriores corresponden al estado
+del endpoint durante la implementacion de GET individual.
+Actualmente la ruta admite GET, PUT, HEAD y OPTIONS.
+
 #### Consistencia entre listado y detalle: R12
 
 Se recupero el listado general de productos
@@ -3567,6 +3930,292 @@ existentes en el entorno de desarrollo.
   una suite permanente de pruebas automatizadas.
 - El porcentaje de exito de las pruebas no
   representa una medicion de cobertura de codigo.
+
+### Pruebas de actualizacion de productos mediante PUT
+
+La implementacion de PUT /api/productos/{id}
+fue verificada mediante 200 casos de prueba funcionales
+en el entorno de desarrollo.
+
+Las pruebas se distribuyeron en validaciones directas
+de Pydantic, solicitudes HTTP y casos de regresion
+e integridad.
+
+#### Balance de pruebas funcionales
+
+| Tipo de prueba | Ejecutadas | Superadas | Fallidas |
+|---|---:|---:|---:|
+| Pydantic | 90 | 90 | 0 |
+| HTTP | 80 | 80 | 0 |
+| Regresion | 30 | 30 | 0 |
+| Total | 200 | 200 | 0 |
+
+Pruebas ejecutadas: 200.
+
+Pruebas superadas: 200.
+
+Pruebas fallidas: 0.
+
+Porcentaje de exito: 100 %.
+
+#### Pruebas directas de ProductoUpdate
+
+Se verificaron las validaciones del schema
+sin depender de solicitudes HTTP.
+
+| Grupo | Alcance | Ejecutadas | Superadas |
+|---|---|---:|---:|
+| P-A | Estructura y compatibilidad del schema | 8 | 8 |
+| P-B | Campos obligatorios | 7 | 7 |
+| P-C | Validaciones de nombre | 7 | 7 |
+| P-D | Validaciones de codigo | 7 | 7 |
+| P-E | Validaciones de descripcion | 7 | 7 |
+| P-F | Validaciones de precio | 14 | 14 |
+| P-G | Validaciones de stock | 12 | 12 |
+| P-H | Validaciones de imagen_url | 12 | 12 |
+| P-I | Validaciones de categoria_id | 6 | 6 |
+| P-J | Validaciones de proveedor_id | 6 | 6 |
+| P-K | Rechazo de campos adicionales | 4 | 4 |
+| Total | | 90 | 90 |
+
+#### Cobertura de validaciones directas
+
+Las pruebas verificaron:
+
+- Herencia de ProductoCreate.
+- Existencia de los ocho campos editables.
+- Seis campos obligatorios y dos opcionales.
+- Eliminacion de espacios exteriores.
+- Rechazo de campos adicionales.
+- Compatibilidad con ProductoResponse.
+- Conservacion del valor predeterminado de stock en POST.
+- Obligatoriedad de stock en PUT.
+- Limites de longitud de nombre, codigo y descripcion.
+- Rechazo de cadenas vacias y valores incompatibles.
+- Validacion de precios finitos y no negativos.
+- Precision maxima de diez digitos y dos decimales.
+- Precio maximo de 99999999.99.
+- Stock entero estricto entre cero y 2147483647.
+- Rechazo de booleanos, cadenas y flotantes en enteros.
+- Validacion y normalizacion de URLs HTTP y HTTPS.
+- Limite de 500 caracteres antes y despues de normalizar URL.
+- Validacion de identificadores de categoria y proveedor.
+- Rechazo de id y otros campos no autorizados.
+
+La existencia de categorias y proveedores se comprueba
+en el resource y no mediante el schema Pydantic.
+
+#### Pruebas HTTP de actualizacion
+
+Las pruebas HTTP se realizaron mediante el cliente
+de pruebas de Flask conectado a PostgreSQL
+en el entorno de desarrollo.
+
+| Grupo | Alcance | Ejecutadas | Superadas |
+|---|---|---:|---:|
+| H-A | Actualizaciones validas | 12 | 12 |
+| H-B | Campos obligatorios y opcionales | 9 | 9 |
+| H-C | Identificadores y metodos HTTP | 10 | 10 |
+| H-D | Content-Type y procesamiento JSON | 10 | 10 |
+| H-E | Validaciones de campos | 20 | 20 |
+| H-F | Campos adicionales y normalizacion | 6 | 6 |
+| H-G | Unicidad e integridad referencial | 8 | 8 |
+| H-H | Verificaciones HTTP complementarias | 5 | 5 |
+| Total | | 80 | 80 |
+
+#### Cobertura de las pruebas HTTP
+
+Se verificaron actualizaciones completas,
+modificaciones individuales de campos,
+cambios de referencias y valores limite.
+
+Las solicitudes validas devolvieron HTTP 200
+y conservaron el identificador original.
+
+Se verifico que descripcion e imagen_url
+pueden omitirse o enviarse como null.
+
+La omision de stock y de los demas campos obligatorios
+produjo errores de validacion HTTP 400.
+
+Se verificaron identificadores fuera de rango,
+productos inexistentes y rutas no coincidentes.
+
+Tambien se verificaron solicitudes con:
+
+- Content-Type no admitido.
+- JSON malformado o vacio.
+- JSON con valores que no representan objetos.
+- Tipos application/*+json admitidos por Flask.
+- Campos con valores incompatibles.
+- Campos adicionales no autorizados.
+- Codigos duplicados.
+- Referencias inexistentes.
+
+Las comprobaciones de unicidad permitieron conservar
+el codigo del propio producto.
+
+Se verifico la prioridad de los errores
+segun el orden de procesamiento del resource.
+
+Las solicitudes rechazadas se comprobaron
+para detectar modificaciones no esperadas
+en los registros de desarrollo.
+
+#### Estados HTTP verificados
+
+| Estado | Alcance |
+|---|---|
+| 200 | Actualizacion valida |
+| 400 | Identificador, JSON o datos invalidos |
+| 404 | Registro inexistente o ruta no coincidente |
+| 405 | Metodo HTTP no permitido |
+| 409 | Conflicto de unicidad o integridad |
+| 415 | Content-Type no admitido |
+
+Las respuestas generadas por el enrutador de Flask
+pueden presentar un formato diferente
+de las respuestas JSON del resource.
+
+#### Pruebas de regresion e integridad
+
+| Grupo | Alcance | Ejecutadas | Superadas |
+|---|---|---:|---:|
+| R-A | Compatibilidad de endpoints | 8 | 8 |
+| R-B | Prioridad de validaciones y errores | 6 | 6 |
+| R-C | Conflictos de integridad y rollback | 8 | 8 |
+| R-D | Integridad referencial | 5 | 5 |
+| R-E | Verificaciones finales de consistencia | 3 | 3 |
+| Total | | 30 | 30 |
+
+#### Compatibilidad con operaciones anteriores
+
+Las verificaciones de regresion comprobaron
+la continuidad de las operaciones existentes
+de consulta y creacion.
+
+Se conservaron las rutas previamente registradas
+de categorias, proveedores, productos y usuarios.
+
+La implementacion de PUT productos no modifica
+el schema ProductoCreate ni ProductoResponse.
+
+El comportamiento anterior de POST productos
+se conserva, incluyendo stock opcional
+con valor predeterminado de cero.
+
+#### Conflictos de integridad y rollback
+
+Se utilizaron escenarios simulados de IntegrityError
+para comprobar el comportamiento del resource
+durante conflictos de integridad.
+
+Se verifico la ejecucion de rollback
+y la recuperacion de la sesion de base de datos.
+
+La restriccion productos_codigo_key
+permite identificar el conflicto especifico
+de codigo duplicado.
+
+Los conflictos de integridad no identificados
+mediante esa restriccion reciben HTTP 409
+con el mensaje generico correspondiente.
+
+Estas verificaciones no equivalen a pruebas
+de concurrencia real entre transacciones independientes.
+
+#### Integridad referencial
+
+Se verifico la posibilidad de actualizar
+categoria_id y proveedor_id utilizando
+referencias existentes.
+
+Se comprobaron las relaciones ORM
+y la conservacion de las restricciones fisicas
+de PostgreSQL.
+
+La actualizacion de productos no modifica
+los registros de categorias ni proveedores.
+
+No se modificaron las claves primarias
+de los productos utilizados en las pruebas.
+
+#### Relaciones originales de los productos
+
+| Producto ID | Categoria ID | Proveedor ID |
+|---:|---:|---:|
+| 1 | 1 | 1 |
+| 3 | 2 | 2 |
+| 4 | 2 | 5 |
+| 5 | 1 | 6 |
+| 6 | 1 | 7 |
+| 7 | 2 | 1 |
+
+Las referencias originales se utilizaron
+como estado de control para las verificaciones
+de integridad y restauracion.
+
+#### Conservacion de los registros de desarrollo
+
+| Modulo | Registros |
+|---|---:|
+| Categorias | 6 |
+| Proveedores | 5 |
+| Productos | 6 |
+| Usuarios | 4 |
+| Total | 21 |
+
+Durante las pruebas se utilizaron respaldos
+temporales del estado inicial de los registros.
+
+Las modificaciones temporales de productos
+se restauraron mediante el endpoint PUT.
+
+Las verificaciones posteriores comprobaron
+la conservacion de los registros y sus relaciones.
+
+Los respaldos temporales de pruebas
+no forman parte del repositorio Git.
+
+#### Balance final de PUT productos
+
+| Indicador | Resultado |
+|---|---|
+| Pruebas directas de Pydantic | 90 de 90 |
+| Pruebas HTTP | 80 de 80 |
+| Pruebas de regresion | 30 de 30 |
+| Total de pruebas funcionales | 200 de 200 |
+| Pruebas fallidas | 0 |
+| Porcentaje de exito | 100 % |
+| Migraciones requeridas | No |
+| Modificacion del router | No |
+| Modificacion del modelo ORM | No |
+
+#### Criterios de contabilizacion
+
+Cada caso funcional se contabiliza una sola vez.
+
+Un caso puede contener varias solicitudes HTTP
+y varias comprobaciones internas.
+
+Las verificaciones preliminares, estructurales,
+documentales y complementarias no se incluyen
+en las 200 pruebas funcionales.
+
+Las ejecuciones repetidas de un mismo caso
+no incrementan el total de pruebas.
+
+#### Limitaciones de las pruebas
+
+- Los resultados corresponden al entorno de desarrollo.
+- No representan una cobertura completa del backend.
+- No constituyen una suite automatizada permanente.
+- No se verificaron conflictos concurrentes reales.
+- No se realizaron pruebas de carga o rendimiento.
+- No se implementaron pruebas de autenticacion.
+- No se verifico la disponibilidad real de imagenes.
+- No se modificaron registros historicos de forma permanente.
+- No se implementaron DELETE ni PATCH.
 
 ## 6. Usuarios
 
@@ -4245,7 +4894,16 @@ y deben reemplazarse por los valores reales.
 - [x] Superar 22 pruebas de regresion e integridad de PUT proveedores.
 - [x] Completar la documentacion de PUT proveedores.
 - [x] Realizar commit, push y sincronizacion de PUT proveedores.
-- [ ] Implementar actualizacion de productos mediante PUT.
+- [x] Revisar rutas y repositorio para PUT de productos.
+- [x] Revisar resource, schema y modelo de productos.
+- [x] Definir el contrato HTTP de actualizacion de productos.
+- [x] Implementar ProductoUpdate con 90 pruebas Pydantic superadas.
+- [x] Implementar PUT /api/productos/{id}.
+- [x] Verificar el registro HTTP del metodo PUT de productos.
+- [x] Superar 80 pruebas HTTP de actualizacion de productos.
+- [x] Superar 30 pruebas de regresion e integridad de PUT productos.
+- [x] Completar la documentacion de PUT productos.
+- [ ] Realizar commit, push y sincronizacion de PUT productos.
 - [ ] Implementar actualizacion de usuarios mediante PUT.
 - [ ] Implementar actualización de registros.
 - [ ] Implementar eliminación de registros.
@@ -4283,7 +4941,7 @@ y deben reemplazarse por los valores reales.
 - [x] Verificar códigos duplicados después de la normalización.
 - [x] Verificar la prioridad de las validaciones de productos.
 - [ ] Revisar la normalización de registros históricos de productos.
-- [ ] Verificar el manejo de IntegrityError simulado en productos.
+- [ ] Verificar el manejo de IntegrityError simulado en POST productos.
 
 - [x] Validar campos vacíos y longitudes máximas en categorías.
 - [x] Implementar la normalización de datos en categorías.
@@ -4382,20 +5040,21 @@ y la limpieza controlada de los datos de prueba.
 | Consulta individual de usuarios | 0 | 13 | 12 | 25 |
 | Actualizacion de categorias mediante PUT | 30 | 40 | 20 | 90 |
 | Actualizacion de proveedores mediante PUT | 60 | 66 | 22 | 148 |
-| Total | 90 | 163 | 90 | 343 |
+| Actualizacion de productos mediante PUT | 90 | 80 | 30 | 200 |
+| Total | 180 | 243 | 120 | 543 |
 
 Resumen de resultados:
 
-- Pruebas ejecutadas: 343.
-- Pruebas superadas: 343.
+- Pruebas ejecutadas: 543.
+- Pruebas superadas: 543.
 - Pruebas fallidas: 0.
 - Porcentaje de éxito: 100 %.
 
 Este balance corresponde a la implementacion
 de las consultas individuales de categorias,
 proveedores, productos y usuarios por ID,
-y a la actualizacion de categorias y proveedores
-mediante PUT.
+y a la actualizacion de categorias, proveedores
+y productos mediante PUT.
 
 ### Balance general acumulado
 
@@ -4411,12 +5070,13 @@ mediante PUT.
 | Consulta individual de usuarios | 0 | 13 | 12 | 25 |
 | Actualizacion de categorias mediante PUT | 30 | 40 | 20 | 90 |
 | Actualizacion de proveedores mediante PUT | 60 | 66 | 22 | 148 |
-| Total | 239 | 221 | 121 | 581 |
+| Actualizacion de productos mediante PUT | 90 | 80 | 30 | 200 |
+| Total | 329 | 301 | 151 | 781 |
 
 Resumen general:
 
-- Pruebas ejecutadas: 581.
-- Pruebas superadas: 581.
+- Pruebas ejecutadas: 781.
+- Pruebas superadas: 781.
 - Pruebas fallidas: 0.
 - Porcentaje de éxito: 100 %.
 

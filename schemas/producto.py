@@ -84,6 +84,19 @@ class ProductoCreate(BaseModel):
         return url_normalizada
 
 
+class ProductoUpdate(ProductoCreate):
+
+    model_config = ConfigDict(
+        extra="forbid"
+    )
+
+    stock: int = Field(
+        ge=0,
+        le=MAX_POSTGRES_INTEGER,
+        strict=True
+    )
+
+
 class ProductoResponse(BaseModel):
     id: int
     nombre: str

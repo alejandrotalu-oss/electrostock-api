@@ -4903,7 +4903,7 @@ y deben reemplazarse por los valores reales.
 - [x] Superar 80 pruebas HTTP de actualizacion de productos.
 - [x] Superar 30 pruebas de regresion e integridad de PUT productos.
 - [x] Completar la documentacion de PUT productos.
-- [ ] Realizar commit, push y sincronizacion de PUT productos.
+- [x] Realizar commit, push y sincronizacion de PUT productos.
 - [ ] Implementar actualizacion de usuarios mediante PUT.
 - [ ] Implementar actualización de registros.
 - [ ] Implementar eliminación de registros.

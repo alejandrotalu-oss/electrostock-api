@@ -89,18 +89,22 @@ en requirements.txt ni migraciones de base de datos.
 | POST | /api/categorias | Crear categoría |
 | GET | /api/categorias/{id} | Consultar categoría por ID |
 | PUT | /api/categorias/{id} | Actualizar categoría por ID |
+| DELETE | /api/categorias/{id} | Eliminar categoría por ID |
 | GET | /api/productos | Listar productos |
 | POST | /api/productos | Crear producto |
 | GET | /api/productos/{id} | Consultar producto por ID |
 | PUT | /api/productos/{id} | Actualizar producto por ID |
+| DELETE | /api/productos/{id} | Eliminar producto por ID |
 | GET | /api/proveedores | Listar proveedores |
 | POST | /api/proveedores | Crear proveedor |
 | GET | /api/proveedores/{id} | Consultar proveedor por ID |
 | PUT | /api/proveedores/{id} | Actualizar proveedor por ID |
+| DELETE | /api/proveedores/{id} | Eliminar proveedor por ID |
 | GET | /api/users | Listar usuarios |
 | POST | /api/users | Crear usuario |
 | GET | /api/users/{id} | Consultar usuario por ID |
 | PUT | /api/users/{id} | Actualizar usuario por ID |
+| DELETE | /api/users/{id} | Eliminar usuario por ID |
 
 ## 3. Categorías
 
@@ -228,13 +232,13 @@ Una solicitud POST al endpoint individual devuelve HTTP 405.
 
 Cabecera Allow obtenida: OPTIONS, GET, HEAD.
 
-La actualizacion mediante PUT ya se encuentra implementada.
-La eliminacion mediante DELETE y la actualizacion parcial
-mediante PATCH permanecen pendientes.
+La actualizacion mediante PUT y la eliminacion mediante DELETE
+ya se encuentran implementadas.
+La actualizacion parcial mediante PATCH permanece pendiente.
 
 Las verificaciones anteriores corresponden al estado
 del endpoint durante la implementacion de GET individual.
-Actualmente la ruta admite GET, PUT, HEAD y OPTIONS.
+Actualmente la ruta admite GET, PUT, DELETE, HEAD y OPTIONS.
 
 ### PUT /api/categorias/{id}
 
@@ -472,9 +476,9 @@ asociados a las categorias 1 y 2.
 
 #### Metodos HTTP disponibles
 
-La ruta individual admite GET, PUT, HEAD y OPTIONS.
+La ruta individual admite GET, PUT, DELETE, HEAD y OPTIONS.
 
-POST, PATCH y DELETE no estan habilitados
+POST y PATCH no estan habilitados
 en esta ruta.
 
 #### Alcance y limitaciones
@@ -1284,11 +1288,197 @@ Todavia se encuentran pendientes:
 - Conflictos reales de integridad y concurrencia.
 - Autenticacion y autorizacion.
 - Actualizacion parcial mediante PATCH.
-- Eliminacion mediante DELETE.
 - Suite permanente de pruebas automatizadas.
 
 Los resultados obtenidos no representan
 una cobertura completa del backend.
+
+### DELETE /api/categorias/{id}
+
+Permite eliminar físicamente una categoría existente
+mediante su identificador.
+
+La eliminación solamente se permite cuando la categoría
+no tiene productos asociados.
+
+#### Parámetros de la ruta
+
+| Parámetro | Tipo | Obligatorio | Descripción |
+|---|---|---|---|
+| id | Integer | Sí | Identificador de la categoría |
+
+El identificador debe encontrarse entre 1 y 2147483647,
+correspondiente al rango positivo de PostgreSQL INTEGER.
+
+La solicitud DELETE no requiere un cuerpo JSON.
+
+#### Ejemplo de solicitud
+
+~~~bash
+curl -X DELETE http://127.0.0.1:5000/api/categorias/1
+~~~
+
+Advertencia: esta solicitud elimina físicamente el registro
+si existe y no tiene productos asociados.
+
+El identificador es ilustrativo y debe reemplazarse por
+el de una categoría de prueba cuya eliminación esté autorizada.
+
+#### Respuesta exitosa
+
+HTTP 200 OK
+
+~~~json
+{
+  "msg": "La categoría se eliminó correctamente"
+}
+~~~
+
+Después de una eliminación exitosa, una consulta GET
+sobre el mismo identificador devuelve HTTP 404.
+
+Una nueva solicitud DELETE sobre el registro eliminado
+también devuelve HTTP 404.
+
+#### Identificador fuera de rango
+
+HTTP 400 Bad Request
+
+~~~json
+{
+  "msg": "El ID debe estar entre 1 y 2147483647"
+}
+~~~
+
+Los identificadores negativos y no numéricos son
+rechazados por el enrutamiento de Flask mediante HTTP 404.
+
+#### Categoría inexistente
+
+HTTP 404 Not Found
+
+~~~json
+{
+  "msg": "La categoría no existe"
+}
+~~~
+
+#### Categoría con productos asociados
+
+HTTP 409 Conflict
+
+~~~json
+{
+  "msg": "No se puede eliminar la categoría porque tiene productos asociados"
+}
+~~~
+
+La categoría y sus productos asociados permanecen
+almacenados sin modificaciones.
+
+#### Conflicto de integridad
+
+HTTP 409 Conflict
+
+~~~json
+{
+  "msg": "Conflicto de integridad en la base de datos"
+}
+~~~
+
+Si SQLAlchemy genera IntegrityError durante la eliminación
+o la confirmación de la transacción, se ejecuta
+db.session.rollback() para revertir la operación.
+
+#### Códigos de respuesta
+
+| Código HTTP | Descripción |
+|---|---|
+| 200 | Categoría eliminada correctamente |
+| 400 | Identificador fuera del rango permitido |
+| 404 | Categoría inexistente o ruta no reconocida |
+| 405 | Método HTTP no permitido para la ruta |
+| 409 | Productos asociados o conflicto de integridad |
+
+La solicitud DELETE sobre /api/categorias sin identificador
+devuelve HTTP 405.
+
+Las respuestas generadas por el enrutamiento pueden
+tener una estructura diferente de las respuestas del resource.
+
+#### Protección de integridad referencial
+
+La tabla productos contiene la clave foránea categoria_id,
+que referencia el identificador de la tabla categorias.
+
+La implementación consulta previamente los productos
+asociados mediante Producto.query.filter_by(categoria_id=id).
+
+No se utiliza eliminación en cascada.
+
+Para eliminar una categoría con productos asociados,
+primero deben eliminarse o reasignarse de forma autorizada
+todos los productos que dependen de ella.
+
+La restricción productos_categoria_id_fkey de PostgreSQL
+proporciona una protección adicional de integridad referencial.
+
+#### Implementación técnica
+
+- Archivo: resources/categoriaResource.py.
+- Clase: CategoriaDetailResource.
+- Método: delete(self, id).
+- Modelo principal: Categoria.
+- Modelo relacionado: Producto.
+- Consulta individual: db.session.get(Categoria, id).
+- Eliminación: db.session.delete(categoria).
+- Confirmación: db.session.commit().
+- Recuperación ante IntegrityError: db.session.rollback().
+
+No se requieren nuevos schemas de Pydantic,
+dependencias, migraciones ni modificaciones del router.
+
+La ruta individual admite GET, PUT, DELETE, HEAD y OPTIONS.
+
+#### Resultados de validación de DELETE categorías
+
+| Grupo de verificaciones | Aprobadas |
+|---|---:|
+| Auditoría estática | 10 |
+| Registro del método HTTP | 10 |
+| Eliminación e identificadores | 20 |
+| Protección de integridad referencial | 20 |
+| Recuperación transaccional simulada | 20 |
+| Regresión del módulo | 30 |
+| Total | 110 |
+
+- Verificaciones funcionales: 90.
+- Verificaciones complementarias: 20.
+- Verificaciones fallidas: 0.
+- Porcentaje de éxito: 100 %.
+
+Las pruebas utilizaron registros temporales controlados
+y comprobaron la ausencia de registros residuales
+correspondientes a dichas ejecuciones.
+
+La recuperación transaccional se verificó mediante
+una excepción IntegrityError simulada después de flush().
+
+Estos resultados no sustituyen las pruebas de concurrencia
+real ni representan una cobertura completa del código.
+
+#### Consideraciones de seguridad
+
+La eliminación es física y no implementa borrado lógico.
+
+Actualmente no existe autenticación ni autorización
+para proteger esta operación.
+
+El endpoint debe utilizarse únicamente en entornos
+controlados hasta implementar los controles de acceso
+correspondientes.
+
+
 
 ## 4. Proveedores
 
@@ -1454,7 +1644,7 @@ el metodo `db.session.get()`.
 
 #### Metodos HTTP permitidos
 
-La ruta individual admite GET, PUT y los metodos HEAD
+La ruta individual admite GET, PUT, DELETE y los metodos HEAD
 y OPTIONS proporcionados por Flask.
 
 Una solicitud POST dirigida a esta ruta devuelve
@@ -1466,9 +1656,9 @@ HTTP 405 Method Not Allowed.
 }
 ~~~
 
-La actualizacion mediante PUT ya se encuentra implementada.
-La eliminacion mediante DELETE y la actualizacion parcial
-mediante PATCH permanecen pendientes.
+La actualizacion mediante PUT y la eliminacion mediante DELETE
+ya se encuentran implementadas.
+La actualizacion parcial mediante PATCH permanece pendiente.
 
 ### PUT /api/proveedores/{id}
 
@@ -1816,7 +2006,8 @@ La ruta individual /api/proveedores/{id} admite:
 La ruta de coleccion /api/proveedores conserva
 GET, POST, HEAD y OPTIONS.
 
-DELETE y PATCH permanecen pendientes.
+DELETE ya se encuentra implementado.
+PATCH permanece pendiente.
 
 #### Limitaciones y consideraciones
 
@@ -2593,6 +2784,165 @@ modificaciones de los modelos de base de datos.
 
 ---
 
+### DELETE /api/proveedores/{id}
+
+Permite eliminar físicamente un registro de proveedores
+mediante su identificador.
+
+#### Parámetros de la ruta
+
+| Parámetro | Tipo | Obligatorio | Descripción |
+|---|---|---|---|
+| id | Integer | Sí | Identificador del registro |
+
+El identificador debe encontrarse entre 1 y 2147483647.
+
+La solicitud DELETE no requiere un cuerpo JSON.
+
+#### Ejemplo de solicitud
+
+~~~bash
+curl -X DELETE http://127.0.0.1:5000/api/proveedores/1
+~~~
+
+Advertencia: la eliminación es física.
+Utilizar exclusivamente identificadores de prueba
+cuya eliminación esté autorizada.
+
+#### Respuestas del resource
+
+##### HTTP 200
+
+~~~json
+{
+  "msg": "El proveedor se eliminó correctamente"
+}
+~~~
+
+##### HTTP 400
+
+~~~json
+{
+  "msg": "El ID debe estar entre 1 y 2147483647"
+}
+~~~
+
+##### HTTP 404
+
+~~~json
+{
+  "msg": "El proveedor no existe"
+}
+~~~
+
+##### HTTP 409
+
+~~~json
+{
+  "msg": "No se puede eliminar el proveedor porque tiene productos asociados"
+}
+~~~
+
+##### HTTP 409
+
+~~~json
+{
+  "msg": "Conflicto de integridad en la base de datos"
+}
+~~~
+
+#### Códigos HTTP
+
+| Código HTTP | Descripción |
+|---|---|
+| 200 | Registro eliminado correctamente |
+| 400 | Identificador fuera del rango permitido |
+| 404 | Registro inexistente o ruta no reconocida |
+| 405 | Método HTTP no permitido |
+| 409 | Conflicto de integridad |
+
+Después de una eliminación exitosa, GET y DELETE
+sobre el mismo identificador devuelven HTTP 404.
+
+Los identificadores negativos y no numéricos
+son rechazados por el enrutamiento mediante HTTP 404.
+
+DELETE sobre /api/proveedores sin identificador
+devuelve HTTP 405.
+
+La ruta individual admite GET, PUT, DELETE, HEAD y OPTIONS.
+
+Las respuestas de enrutamiento pueden tener
+una estructura diferente de las del resource.
+
+#### Integridad referencial
+
+No se utiliza eliminación en cascada.
+
+La eliminación de proveedores se bloquea cuando
+existen productos asociados.
+
+La consulta preventiva utiliza
+Producto.query.filter_by(proveedor_id=id).
+
+La restricción productos_proveedor_id_fkey
+protege la integridad referencial en PostgreSQL.
+
+El proveedor y sus productos permanecen almacenados
+cuando la solicitud es rechazada.
+
+Primero deben eliminarse o reasignarse de forma
+autorizada todos los productos asociados.
+
+#### Implementación técnica
+
+- Archivo: resources/proveedorResource.py.
+- Clase: ProveedorDetailResource.
+- Método: delete(self, id).
+- Modelo: Proveedor.
+- Consulta: db.session.get(Proveedor, id).
+- Eliminación: db.session.delete(proveedor).
+- Confirmación: db.session.commit().
+- Recuperación: db.session.rollback() ante IntegrityError.
+
+No se requieren nuevos schemas de Pydantic,
+migraciones ni modificaciones del router.
+
+#### Resultados de validación
+
+| Grupo de verificaciones | Aprobadas |
+|---|---:|
+| Auditoría estática | 10 |
+| Registro HTTP | 10 |
+| Eliminación e identificadores | 20 |
+| Integridad referencial o aislamiento | 20 |
+| Recuperación transaccional simulada | 20 |
+| Regresión del módulo | 30 |
+| Total | 110 |
+
+- Verificaciones funcionales: 90.
+- Verificaciones complementarias: 20.
+- Verificaciones fallidas: 0.
+- Porcentaje de éxito: 100 %.
+
+Las pruebas utilizaron registros temporales controlados.
+Se verificó la ausencia de residuos de dichas ejecuciones.
+
+La recuperación transaccional se comprobó mediante
+IntegrityError simulado después de flush().
+
+Esto no sustituye las pruebas reales de concurrencia
+ni representa cobertura completa del código.
+
+#### Consideraciones de seguridad
+
+La eliminación es física y no implementa borrado lógico.
+
+Actualmente no existe autenticación ni autorización
+para proteger esta operación.
+
+Utilizar únicamente en entornos controlados.
+
 ## 5. Productos
 
 ### GET /api/productos
@@ -2791,12 +3141,12 @@ HTTP 405 METHOD NOT ALLOWED.
 }
 ~~~
 
-La cabecera Allow contiene GET, PUT, HEAD y OPTIONS.
+La cabecera Allow contiene GET, PUT, DELETE, HEAD y OPTIONS.
 El orden de los metodos puede variar.
 
-La actualizacion mediante PUT ya se encuentra implementada.
-La eliminacion mediante DELETE y la actualizacion parcial
-mediante PATCH permanecen pendientes.
+La actualizacion mediante PUT y la eliminacion mediante DELETE
+ya se encuentran implementadas.
+La actualizacion parcial mediante PATCH permanece pendiente.
 
 ### PUT /api/productos/{id}
 
@@ -3140,7 +3490,8 @@ La ruta individual admite:
 
 La ruta de coleccion conserva GET, POST, HEAD y OPTIONS.
 
-DELETE y PATCH permanecen pendientes.
+DELETE ya se encuentra implementado.
+PATCH permanece pendiente.
 
 #### Limitaciones actuales
 
@@ -3864,7 +4215,7 @@ GET, HEAD y OPTIONS disponibles.
 
 Las verificaciones anteriores corresponden al estado
 del endpoint durante la implementacion de GET individual.
-Actualmente la ruta admite GET, PUT, HEAD y OPTIONS.
+Actualmente la ruta admite GET, PUT, DELETE, HEAD y OPTIONS.
 
 #### Consistencia entre listado y detalle: R12
 
@@ -4218,6 +4569,148 @@ no incrementan el total de pruebas.
 - No se modificaron registros historicos de forma permanente.
 - No se implementaron DELETE ni PATCH.
 
+### DELETE /api/productos/{id}
+
+Permite eliminar físicamente un registro de productos
+mediante su identificador.
+
+#### Parámetros de la ruta
+
+| Parámetro | Tipo | Obligatorio | Descripción |
+|---|---|---|---|
+| id | Integer | Sí | Identificador del registro |
+
+El identificador debe encontrarse entre 1 y 2147483647.
+
+La solicitud DELETE no requiere un cuerpo JSON.
+
+#### Ejemplo de solicitud
+
+~~~bash
+curl -X DELETE http://127.0.0.1:5000/api/productos/1
+~~~
+
+Advertencia: la eliminación es física.
+Utilizar exclusivamente identificadores de prueba
+cuya eliminación esté autorizada.
+
+#### Respuestas del resource
+
+##### HTTP 200
+
+~~~json
+{
+  "msg": "El producto se eliminó correctamente"
+}
+~~~
+
+##### HTTP 400
+
+~~~json
+{
+  "msg": "El ID debe estar entre 1 y 2147483647"
+}
+~~~
+
+##### HTTP 404
+
+~~~json
+{
+  "msg": "El producto no existe"
+}
+~~~
+
+##### HTTP 409
+
+~~~json
+{
+  "msg": "Conflicto de integridad en la base de datos"
+}
+~~~
+
+#### Códigos HTTP
+
+| Código HTTP | Descripción |
+|---|---|
+| 200 | Registro eliminado correctamente |
+| 400 | Identificador fuera del rango permitido |
+| 404 | Registro inexistente o ruta no reconocida |
+| 405 | Método HTTP no permitido |
+| 409 | Conflicto de integridad |
+
+Después de una eliminación exitosa, GET y DELETE
+sobre el mismo identificador devuelven HTTP 404.
+
+Los identificadores negativos y no numéricos
+son rechazados por el enrutamiento mediante HTTP 404.
+
+DELETE sobre /api/productos sin identificador
+devuelve HTTP 405.
+
+La ruta individual admite GET, PUT, DELETE, HEAD y OPTIONS.
+
+Las respuestas de enrutamiento pueden tener
+una estructura diferente de las del resource.
+
+#### Integridad referencial
+
+No se utiliza eliminación en cascada.
+
+Eliminar un producto no elimina su categoría,
+su proveedor ni otros productos.
+
+Las pruebas verificaron la conservación de
+los registros relacionados.
+
+#### Implementación técnica
+
+- Archivo: resources/productoResource.py.
+- Clase: ProductoDetailResource.
+- Método: delete(self, id).
+- Modelo: Producto.
+- Consulta: db.session.get(Producto, id).
+- Eliminación: db.session.delete(producto).
+- Confirmación: db.session.commit().
+- Recuperación: db.session.rollback() ante IntegrityError.
+
+No se requieren nuevos schemas de Pydantic,
+migraciones ni modificaciones del router.
+
+#### Resultados de validación
+
+| Grupo de verificaciones | Aprobadas |
+|---|---:|
+| Auditoría estática | 10 |
+| Registro HTTP | 10 |
+| Eliminación e identificadores | 20 |
+| Integridad referencial o aislamiento | 20 |
+| Recuperación transaccional simulada | 20 |
+| Regresión del módulo | 30 |
+| Total | 110 |
+
+- Verificaciones funcionales: 90.
+- Verificaciones complementarias: 20.
+- Verificaciones fallidas: 0.
+- Porcentaje de éxito: 100 %.
+
+Las pruebas utilizaron registros temporales controlados.
+Se verificó la ausencia de residuos de dichas ejecuciones.
+
+La recuperación transaccional se comprobó mediante
+IntegrityError simulado después de flush().
+
+Esto no sustituye las pruebas reales de concurrencia
+ni representa cobertura completa del código.
+
+#### Consideraciones de seguridad
+
+La eliminación es física y no implementa borrado lógico.
+
+Actualmente no existe autenticación ni autorización
+para proteger esta operación.
+
+Utilizar únicamente en entornos controlados.
+
 ## 6. Usuarios
 
 ### GET /api/users
@@ -4349,7 +4842,7 @@ a enteros. Por ejemplo, 001 se interpreta como 1.
 
 #### Métodos HTTP permitidos
 
-La ruta individual admite actualmente GET, PUT, HEAD y OPTIONS.
+La ruta individual admite actualmente GET, PUT, DELETE, HEAD y OPTIONS.
 
 Una petición POST sobre esta ruta devuelve HTTP 405
 Method Not Allowed.
@@ -4360,10 +4853,10 @@ Method Not Allowed.
 }
 ~~~
 
-La cabecera Allow contiene GET, PUT, HEAD y OPTIONS.
+La cabecera Allow contiene GET, PUT, DELETE, HEAD y OPTIONS.
 
 La operación de actualización mediante PUT ya está implementada.
-La eliminación queda pendiente para etapas posteriores.
+La eliminación mediante DELETE ya está implementada.
 
 #### Consideraciones de seguridad
 
@@ -5025,6 +5518,148 @@ de las peticiones POST rechazadas en R2, R3 y R11.
 - La tasa de éxito no representa una medición
   de cobertura de código.
 
+### DELETE /api/users/{id}
+
+Permite eliminar físicamente un registro de usuarios
+mediante su identificador.
+
+#### Parámetros de la ruta
+
+| Parámetro | Tipo | Obligatorio | Descripción |
+|---|---|---|---|
+| id | Integer | Sí | Identificador del registro |
+
+El identificador debe encontrarse entre 1 y 2147483647.
+
+La solicitud DELETE no requiere un cuerpo JSON.
+
+#### Ejemplo de solicitud
+
+~~~bash
+curl -X DELETE http://127.0.0.1:5000/api/users/1
+~~~
+
+Advertencia: la eliminación es física.
+Utilizar exclusivamente identificadores de prueba
+cuya eliminación esté autorizada.
+
+#### Respuestas del resource
+
+##### HTTP 200
+
+~~~json
+{
+  "msg": "El usuario se eliminó correctamente"
+}
+~~~
+
+##### HTTP 400
+
+~~~json
+{
+  "msg": "El ID debe estar entre 1 y 2147483647"
+}
+~~~
+
+##### HTTP 404
+
+~~~json
+{
+  "msg": "El usuario no existe"
+}
+~~~
+
+##### HTTP 409
+
+~~~json
+{
+  "msg": "Conflicto de integridad en la base de datos"
+}
+~~~
+
+#### Códigos HTTP
+
+| Código HTTP | Descripción |
+|---|---|
+| 200 | Registro eliminado correctamente |
+| 400 | Identificador fuera del rango permitido |
+| 404 | Registro inexistente o ruta no reconocida |
+| 405 | Método HTTP no permitido |
+| 409 | Conflicto de integridad |
+
+Después de una eliminación exitosa, GET y DELETE
+sobre el mismo identificador devuelven HTTP 404.
+
+Los identificadores negativos y no numéricos
+son rechazados por el enrutamiento mediante HTTP 404.
+
+DELETE sobre /api/users sin identificador
+devuelve HTTP 405.
+
+La ruta individual admite GET, PUT, DELETE, HEAD y OPTIONS.
+
+Las respuestas de enrutamiento pueden tener
+una estructura diferente de las del resource.
+
+#### Integridad referencial
+
+No se utiliza eliminación en cascada.
+
+La eliminación de un usuario no elimina otros usuarios,
+categorías, proveedores ni productos.
+
+En el esquema inspeccionado, users no presenta
+claves foráneas entrantes ni salientes.
+
+#### Implementación técnica
+
+- Archivo: resources/userResource.py.
+- Clase: UserDetailResource.
+- Método: delete(self, id).
+- Modelo: UserModel.
+- Consulta: db.session.get(UserModel, id).
+- Eliminación: db.session.delete(user).
+- Confirmación: db.session.commit().
+- Recuperación: db.session.rollback() ante IntegrityError.
+
+No se requieren nuevos schemas de Pydantic,
+migraciones ni modificaciones del router.
+
+#### Resultados de validación
+
+| Grupo de verificaciones | Aprobadas |
+|---|---:|
+| Auditoría estática | 10 |
+| Registro HTTP | 10 |
+| Eliminación e identificadores | 20 |
+| Integridad referencial o aislamiento | 20 |
+| Recuperación transaccional simulada | 20 |
+| Regresión del módulo | 30 |
+| Total | 110 |
+
+- Verificaciones funcionales: 90.
+- Verificaciones complementarias: 20.
+- Verificaciones fallidas: 0.
+- Porcentaje de éxito: 100 %.
+
+Las pruebas utilizaron registros temporales controlados.
+Se verificó la ausencia de residuos de dichas ejecuciones.
+
+La recuperación transaccional se comprobó mediante
+IntegrityError simulado después de flush().
+
+Esto no sustituye las pruebas reales de concurrencia
+ni representa cobertura completa del código.
+
+#### Consideraciones de seguridad
+
+La eliminación es física y no implementa borrado lógico.
+
+Actualmente no existe autenticación ni autorización
+para proteger esta operación.
+
+Utilizar únicamente en entornos controlados.
+
 ## 7. Manejo de errores
 
 Los resources contemplan respuestas de error
@@ -5053,12 +5688,12 @@ generados por Pydantic.
 
 | Código HTTP | Significado |
 |---|---|
-| 200 | Consulta o actualización exitosa |
+| 200 | Consulta, actualización o eliminación exitosa |
 | 201 | Registro creado |
 | 400 | Datos inválidos, JSON inválido o identificador fuera de rango |
 | 404 | Recurso solicitado o relacionado no encontrado |
 | 405 | Método HTTP no permitido |
-| 409 | Conflicto de datos o integridad |
+| 409 | Conflicto de datos, registros asociados o integridad |
 | 415 | Tipo de contenido no admitido |
 
 Estos códigos resumen las respuestas documentadas
@@ -5077,6 +5712,15 @@ su origen. Los resources pueden utilizar la clave
 msg, mientras que Flask-RESTful puede utilizar
 la clave message.
 
+En DELETE, HTTP 409 puede indicar que una categoría
+o un proveedor tiene productos asociados.
+
+También puede indicar un conflicto de integridad
+durante la eliminación. Ante IntegrityError,
+el resource ejecuta rollback de la transacción.
+
+DELETE no requiere un cuerpo JSON.
+
 ## 8. Orden recomendado de registro
 
 Para registrar productos correctamente:
@@ -5090,6 +5734,20 @@ Para registrar productos correctamente:
 Los identificadores de los ejemplos son ilustrativos
 y deben reemplazarse por los valores reales.
 
+### Orden recomendado de eliminación
+
+1. Identificar los productos asociados a la categoría o proveedor.
+2. Eliminar o reasignar los productos de forma autorizada.
+3. Eliminar la categoría o el proveedor cuando no tenga dependencias.
+4. Verificar el resultado mediante GET.
+
+Los usuarios pueden eliminarse independientemente
+en el esquema actual.
+
+No existe eliminación en cascada.
+
+La eliminación física debe realizarse únicamente
+sobre registros cuya eliminación esté autorizada.
 
 ## 9. Mejoras pendientes
 
@@ -5165,7 +5823,7 @@ y deben reemplazarse por los valores reales.
 - [x] Realizar commit, push y sincronizacion de PUT productos.
 - [x] Implementar actualizacion de usuarios mediante PUT.
 - [x] Implementar actualización de registros mediante PUT.
-- [ ] Implementar eliminación de registros.
+- [x] Implementar eliminación de registros mediante DELETE.
 - [ ] Implementar filtros y paginación.
 - [x] Mejorar la validación del correo electrónico en usuarios.
 - [x] Validar campos vacíos y longitudes máximas en usuarios.
@@ -5354,6 +6012,66 @@ se contabilizan como un único caso de prueba.
 
 Los resultados corresponden al entorno de desarrollo
 y no representan una cobertura completa del backend.
+
+### Balance de implementación DELETE
+
+| Actividad | Funcionales | Complementarias | Total |
+|---|---:|---:|---:|
+| DELETE categorías | 90 | 20 | 110 |
+| DELETE proveedores | 90 | 20 | 110 |
+| DELETE productos | 90 | 20 | 110 |
+| DELETE usuarios | 90 | 20 | 110 |
+| Regresión general DELETE | 180 | 40 | 220 |
+| Total | 540 | 120 | 660 |
+
+Las 660 verificaciones de implementación y regresión
+DELETE fueron aprobadas.
+
+### Balance consolidado de verificaciones
+
+Corte de referencia: cierre de la actividad 12.8.2.
+
+| Etapa | Funcionales | Complementarias | Total |
+|---|---:|---:|---:|
+| Cierre de PUT | 921 | 2513 | 3434 |
+| Implementación y regresión DELETE | 540 | 120 | 660 |
+| Validación del resumen de endpoints | 0 | 20 | 20 |
+| Total | 1461 | 2653 | 4114 |
+
+Los balances anteriores de fortalecimiento, GET y PUT
+se conservan como resultados históricos.
+
+La distribución histórica de las 140 pruebas PUT
+de usuarios por tipo de prueba queda pendiente
+de contrastar con su evidencia original.
+
+Las cifras representan verificaciones registradas,
+no necesariamente casos de prueba independientes
+ni una medición de cobertura del código.
+
+### Estado funcional CRUD
+
+| Recurso | POST | GET | PUT | DELETE |
+|---|---|---|---|---|
+| Categorías | Sí | Sí | Sí | Sí |
+| Proveedores | Sí | Sí | Sí | Sí |
+| Productos | Sí | Sí | Sí | Sí |
+| Usuarios | Sí | Sí | Sí | Sí |
+
+- Recursos con CRUD completo: 4 de 4.
+- Capacidades CRUD implementadas: 16 de 16.
+- Rutas API distintas: 8.
+- Operaciones HTTP explícitas: 20.
+- GET: 8.
+- POST: 4.
+- PUT: 4.
+- DELETE: 4.
+
+El alcance CRUD no implica que el sistema completo
+esté listo para producción.
+
+Permanecen pendientes la autenticación, autorización,
+paginación, filtros, pruebas permanentes y frontend.
 
 ## 11. Documentación relacionada
 

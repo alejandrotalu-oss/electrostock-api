@@ -9,6 +9,9 @@ class UserCreate(BaseModel):
     email: EmailStr = Field(max_length=120)
 
 
+class UserUpdate(UserCreate):
+    model_config = ConfigDict(extra="forbid")
+
 class UserResponse(BaseModel):
     id: int
     username: str

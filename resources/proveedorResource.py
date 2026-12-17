@@ -9,6 +9,7 @@ from werkzeug.exceptions import BadRequest, UnsupportedMediaType
 
 from db import db
 from models.proveedor import Proveedor
+from models.producto import Producto
 from schemas.proveedor import (
     ProveedorCreate,
     ProveedorUpdate,
@@ -166,3 +167,40 @@ class ProveedorDetailResource(Resource):
             proveedor,
             from_attributes=True
         ).model_dump(mode="json"), 200
+
+    def delete(self, id):
+        if not 1 <= id <= MAX_POSTGRES_INTEGER:
+            return {
+                "msg": "El ID debe estar entre 1 y 2147483647"
+            }, 400
+
+        proveedor = db.session.get(Proveedor, id)
+
+        if proveedor is None:
+            return {
+                "msg": "El proveedor no existe"
+            }, 404
+
+        producto_asociado = Producto.query.filter_by(
+            proveedor_id=id
+        ).first()
+
+        if producto_asociado is not None:
+            return {
+                "msg": "No se puede eliminar el proveedor porque tiene productos asociados"
+            }, 409
+
+        try:
+            db.session.delete(proveedor)
+            db.session.commit()
+
+        except IntegrityError:
+            db.session.rollback()
+
+            return {
+                "msg": "Conflicto de integridad en la base de datos"
+            }, 409
+
+        return {
+            "msg": "El proveedor se eliminó correctamente"
+        }, 200

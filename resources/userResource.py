@@ -177,3 +177,31 @@ class UserDetailResource(Resource):
             user,
             from_attributes=True
         ).model_dump(mode="json"), 200
+
+    def delete(self, id):
+        if not 1 <= id <= MAX_POSTGRES_INTEGER:
+            return {
+                "msg": "El ID debe estar entre 1 y 2147483647"
+            }, 400
+
+        user = db.session.get(UserModel, id)
+
+        if user is None:
+            return {
+                "msg": "El usuario no existe"
+            }, 404
+
+        try:
+            db.session.delete(user)
+            db.session.commit()
+
+        except IntegrityError:
+            db.session.rollback()
+
+            return {
+                "msg": "Conflicto de integridad en la base de datos"
+            }, 409
+
+        return {
+            "msg": "El usuario se eliminó correctamente"
+        }, 200

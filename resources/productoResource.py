@@ -204,3 +204,31 @@ class ProductoDetailResource(Resource):
             producto,
             from_attributes=True
         ).model_dump(mode="json"), 200
+
+    def delete(self, id):
+        if not 1 <= id <= MAX_POSTGRES_INTEGER:
+            return {
+                "msg": "El ID debe estar entre 1 y 2147483647"
+            }, 400
+
+        producto = db.session.get(Producto, id)
+
+        if producto is None:
+            return {
+                "msg": "El producto no existe"
+            }, 404
+
+        try:
+            db.session.delete(producto)
+            db.session.commit()
+
+        except IntegrityError:
+            db.session.rollback()
+
+            return {
+                "msg": "Conflicto de integridad en la base de datos"
+            }, 409
+
+        return {
+            "msg": "El producto se eliminó correctamente"
+        }, 200

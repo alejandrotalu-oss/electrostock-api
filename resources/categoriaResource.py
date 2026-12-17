@@ -8,6 +8,7 @@ from werkzeug.exceptions import BadRequest, UnsupportedMediaType
 
 from db import db
 from models.categoria import Categoria
+from models.producto import Producto
 from schemas.categoria import (
     CategoriaCreate,
     CategoriaUpdate,
@@ -163,3 +164,40 @@ class CategoriaDetailResource(Resource):
             categoria,
             from_attributes=True
         ).model_dump(mode="json"), 200
+
+    def delete(self, id):
+        if not 1 <= id <= MAX_POSTGRES_INTEGER:
+            return {
+                "msg": "El ID debe estar entre 1 y 2147483647"
+            }, 400
+
+        categoria = db.session.get(Categoria, id)
+
+        if categoria is None:
+            return {
+                "msg": "La categoría no existe"
+            }, 404
+
+        producto_asociado = Producto.query.filter_by(
+            categoria_id=id
+        ).first()
+
+        if producto_asociado is not None:
+            return {
+                "msg": "No se puede eliminar la categoría porque tiene productos asociados"
+            }, 409
+
+        try:
+            db.session.delete(categoria)
+            db.session.commit()
+
+        except IntegrityError:
+            db.session.rollback()
+
+            return {
+                "msg": "Conflicto de integridad en la base de datos"
+            }, 409
+
+        return {
+            "msg": "La categoría se eliminó correctamente"
+        }, 200

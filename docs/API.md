@@ -95,6 +95,7 @@ en requirements.txt ni migraciones de base de datos.
 | GET | /api/proveedores | Listar proveedores |
 | POST | /api/proveedores | Crear proveedor |
 | GET | /api/proveedores/{id} | Consultar proveedor por ID |
+| PUT | /api/proveedores/{id} | Actualizar proveedor por ID |
 | GET | /api/users | Listar usuarios |
 | POST | /api/users | Crear usuario |
 | GET | /api/users/{id} | Consultar usuario por ID |
@@ -1451,7 +1452,7 @@ el metodo `db.session.get()`.
 
 #### Metodos HTTP permitidos
 
-La ruta individual admite GET y los metodos HEAD
+La ruta individual admite GET, PUT y los metodos HEAD
 y OPTIONS proporcionados por Flask.
 
 Una solicitud POST dirigida a esta ruta devuelve
@@ -1463,8 +1464,373 @@ HTTP 405 Method Not Allowed.
 }
 ~~~
 
-Los metodos de actualizacion y eliminacion individual
-se implementaran en etapas posteriores.
+La actualizacion mediante PUT ya se encuentra implementada.
+La eliminacion mediante DELETE y la actualizacion parcial
+mediante PATCH permanecen pendientes.
+
+### PUT /api/proveedores/{id}
+
+Actualiza completamente los datos de un proveedor existente
+mediante su identificador.
+
+La operacion conserva el identificador original del proveedor
+y las relaciones existentes con los productos.
+
+No permite crear proveedores mediante PUT cuando el ID
+solicitado no existe.
+
+#### Parametros de ruta
+
+| Parametro | Tipo | Obligatorio | Restriccion |
+|---|---|---|---|
+| id | Integer | Si | Entre 1 y 2147483647 |
+
+El identificador debe encontrarse dentro del rango positivo
+permitido por PostgreSQL para el tipo INTEGER.
+
+#### Encabezados HTTP
+
+~~~http
+Content-Type: application/json
+~~~
+
+Flask tambien reconoce los tipos de contenido
+application/*+json como JSON.
+
+#### Validacion de campos
+
+El cuerpo de la solicitud se valida mediante ProveedorUpdate.
+
+Este schema hereda las restricciones de ProveedorCreate
+y prohibe los campos adicionales.
+
+| Campo | Tipo | Obligatorio | Restricciones |
+|---|---|---|---|
+| nombre | String | Si | Entre 1 y 150 caracteres |
+| ruc | String | Si | Exactamente 11 digitos ASCII |
+| telefono | String o null | No | Entre 1 y 20 caracteres |
+| email | EmailStr o null | No | Email valido, maximo 120 caracteres |
+| direccion | String o null | No | Entre 1 y 255 caracteres |
+
+El RUC debe enviarse como una cadena de texto.
+
+Los campos obligatorios no admiten valores null.
+
+Los campos opcionales admiten valores null.
+
+Los campos adicionales, incluido id, son rechazados.
+
+#### Normalizacion de datos
+
+ProveedorUpdate utiliza la configuracion:
+
+~~~python
+{
+    "str_strip_whitespace": True,
+    "extra": "forbid"
+}
+~~~
+
+Se eliminan los espacios iniciales y finales de los
+campos de texto durante la validacion.
+
+Las cadenas vacias o compuestas exclusivamente por espacios
+no son validas para los campos de texto definidos.
+
+El email se valida mediante EmailStr de Pydantic.
+
+#### Semantica de reemplazo completo
+
+PUT realiza el reemplazo completo de los campos editables
+del proveedor.
+
+Los campos nombre y ruc deben estar presentes en cada
+solicitud de actualizacion.
+
+Los campos telefono, email y direccion que se omitan
+adquieren el valor null.
+
+Enviar explicitamente null en un campo opcional
+tambien elimina su valor anterior.
+
+La actualizacion parcial mediante PATCH no se encuentra
+implementada.
+
+#### Ejemplo de solicitud completa
+
+~~~http
+PUT /api/proveedores/1
+Content-Type: application/json
+~~~
+
+~~~json
+{
+    "nombre": "Electro Industrial Actualizado",
+    "ruc": "20123456789",
+    "telefono": "987654321",
+    "email": "ventas@example.com",
+    "direccion": "Arequipa, Peru"
+}
+~~~
+
+#### Respuesta exitosa
+
+Codigo HTTP: 200 OK.
+
+~~~json
+{
+    "id": 1,
+    "nombre": "Electro Industrial Actualizado",
+    "ruc": "20123456789",
+    "telefono": "987654321",
+    "email": "ventas@example.com",
+    "direccion": "Arequipa, Peru"
+}
+~~~
+
+La respuesta contiene el proveedor actualizado,
+incluyendo su identificador original.
+
+#### Ejemplo de solicitud minima
+
+~~~json
+{
+    "nombre": "Electro Industrial",
+    "ruc": "20123456789"
+}
+~~~
+
+Respuesta HTTP 200:
+
+~~~json
+{
+    "id": 1,
+    "nombre": "Electro Industrial",
+    "ruc": "20123456789",
+    "telefono": null,
+    "email": null,
+    "direccion": null
+}
+~~~
+
+Este ejemplo demuestra que los campos opcionales omitidos
+no conservan automaticamente sus valores anteriores.
+
+#### Respuestas HTTP
+
+| Codigo | Significado |
+|---|---|
+| 200 | Proveedor actualizado correctamente |
+| 400 | ID fuera de rango, JSON invalido o datos invalidos |
+| 404 | Proveedor inexistente o ruta no reconocida |
+| 409 | RUC duplicado o conflicto de integridad |
+| 415 | Tipo de contenido no compatible con JSON |
+
+#### Identificador fuera del rango permitido
+
+Una solicitud con ID igual a cero o superior a
+2147483647 devuelve HTTP 400.
+
+~~~json
+{
+    "msg": "El ID debe estar entre 1 y 2147483647"
+}
+~~~
+
+Los identificadores negativos, decimales o no numericos
+no coinciden con el convertidor entero de la ruta
+y generan HTTP 404 desde Flask.
+
+Estos errores de enrutamiento pueden presentar
+una respuesta HTML en lugar de JSON.
+
+#### Proveedor inexistente
+
+Si el identificador es valido pero no corresponde
+a un proveedor registrado, se devuelve HTTP 404.
+
+~~~json
+{
+    "msg": "El proveedor no existe"
+}
+~~~
+
+No se crea un nuevo proveedor como consecuencia
+de esta solicitud.
+
+#### Tipo de contenido incorrecto
+
+Si la solicitud no utiliza un tipo de contenido
+compatible con JSON, se devuelve HTTP 415.
+
+~~~json
+{
+    "msg": "El Content-Type debe ser application/json"
+}
+~~~
+
+#### JSON mal formado
+
+Si el cuerpo JSON no puede interpretarse,
+se devuelve HTTP 400.
+
+~~~json
+{
+    "msg": "JSON inválido"
+}
+~~~
+
+#### Datos invalidos
+
+Si el cuerpo no cumple las restricciones de
+ProveedorUpdate, se devuelve HTTP 400.
+
+La respuesta contiene:
+
+- msg: Datos inválidos.
+- errores: lista de errores generada por Pydantic.
+
+Los errores se serializan mediante json.loads(e.json()).
+
+Esto permite devolver detalles de validacion
+compatibles con JSON.
+
+#### Control de RUC duplicado
+
+El RUC debe permanecer unico entre los proveedores.
+
+El proveedor puede conservar su propio RUC durante
+una actualizacion.
+
+La consulta de duplicados excluye el identificador
+del proveedor que se esta actualizando.
+
+~~~python
+duplicado = Proveedor.query.filter(
+    Proveedor.ruc == data.ruc,
+    Proveedor.id != id
+).first()
+~~~
+
+Si el RUC pertenece a otro proveedor,
+se devuelve HTTP 409.
+
+~~~json
+{
+    "msg": "El RUC del proveedor ya existe"
+}
+~~~
+
+La validacion previa complementa la restriccion
+de unicidad existente en PostgreSQL.
+
+#### Manejo de conflictos de integridad
+
+La actualizacion se confirma mediante db.session.commit().
+
+Si se produce una excepcion IntegrityError,
+se ejecuta db.session.rollback().
+
+Cuando la restriccion identificada es
+proveedores_ruc_key, se devuelve HTTP 409
+con el mensaje de RUC duplicado.
+
+Para otros conflictos de integridad,
+se devuelve HTTP 409.
+
+~~~json
+{
+    "msg": "Conflicto de integridad en la base de datos"
+}
+~~~
+
+El rollback permite revertir los cambios de la
+transaccion fallida.
+
+#### Orden de validacion y procesamiento
+
+1. Validar el rango del identificador.
+2. Consultar el proveedor mediante db.session.get().
+3. Verificar que el proveedor existe.
+4. Interpretar el cuerpo JSON de la solicitud.
+5. Validar los datos mediante ProveedorUpdate.
+6. Verificar que el RUC no pertenece a otro proveedor.
+7. Asignar los cinco campos editables.
+8. Confirmar la transaccion.
+9. Gestionar posibles errores de integridad.
+10. Serializar el proveedor actualizado.
+
+La validacion del identificador y la existencia del
+proveedor tienen prioridad sobre la validacion del cuerpo.
+
+#### Serializacion de la respuesta
+
+La respuesta utiliza ProveedorResponse.
+
+~~~python
+ProveedorResponse.model_validate(
+    proveedor,
+    from_attributes=True
+).model_dump(mode="json")
+~~~
+
+La respuesta exitosa devuelve HTTP 200.
+
+#### Integridad referencial
+
+La actualizacion modifica exclusivamente los campos:
+
+- nombre.
+- ruc.
+- telefono.
+- email.
+- direccion.
+
+No modifica el identificador primario del proveedor.
+
+La clave foranea productos.proveedor_id conserva
+su referencia al proveedor original.
+
+La implementacion no requiere modificaciones del modelo
+ni migraciones de base de datos.
+
+#### Idempotencia
+
+Repetir una solicitud PUT valida con los mismos datos
+produce el mismo estado final del proveedor, siempre que
+no existan cambios externos entre las solicitudes.
+
+No se crean proveedores adicionales al repetir PUT.
+
+#### Metodos HTTP permitidos
+
+La ruta individual /api/proveedores/{id} admite:
+
+- GET.
+- PUT.
+- HEAD.
+- OPTIONS.
+
+La ruta de coleccion /api/proveedores conserva
+GET, POST, HEAD y OPTIONS.
+
+DELETE y PATCH permanecen pendientes.
+
+#### Limitaciones y consideraciones
+
+- El RUC se valida por su formato y unicidad.
+- No se verifica el digito de control del RUC.
+- No se consulta la existencia del RUC en SUNAT.
+- El telefono no se valida contra un formato internacional.
+- La validacion del email no garantiza que exista el buzon.
+- No se implementa actualizacion parcial mediante PATCH.
+- No se implementa creacion mediante PUT.
+- No se implementa control de versiones para actualizaciones
+  concurrentes.
+- Las pruebas de conflictos concurrentes reales permanecen
+  pendientes.
+
+---
 
 ### POST /api/proveedores
 
@@ -1973,6 +2339,257 @@ despues de las solicitudes POST rechazadas.
 - Los errores de enrutamiento HTML y JSON aun no estan unificados.
 - El porcentaje de pruebas superadas no representa
   el porcentaje de cobertura del codigo fuente.
+
+### Pruebas de actualizacion de proveedores mediante PUT
+
+Las pruebas se ejecutaron en el entorno de desarrollo
+de ElectroStock API utilizando Flask, Pydantic,
+SQLAlchemy y PostgreSQL.
+
+El objetivo fue verificar el funcionamiento del endpoint:
+
+~~~http
+PUT /api/proveedores/{id}
+~~~
+
+Se evaluaron la validacion de datos, el comportamiento
+HTTP, la persistencia, la integridad referencial y
+la compatibilidad con las operaciones existentes.
+
+#### Balance general de pruebas
+
+| Tipo de prueba | Ejecutadas | Superadas | Fallidas |
+|---|---:|---:|---:|
+| Validacion directa con Pydantic | 60 | 60 | 0 |
+| Pruebas HTTP | 66 | 66 | 0 |
+| Pruebas de regresion | 22 | 22 | 0 |
+| Total | 148 | 148 | 0 |
+
+- Pruebas ejecutadas: 148.
+- Pruebas superadas: 148.
+- Pruebas fallidas: 0.
+- Tasa de exito: 100 %.
+
+#### Pruebas directas de Pydantic
+
+Se ejecutaron 60 casos de validacion directa
+del schema ProveedorUpdate.
+
+Las validaciones comprenden:
+
+- Campos obligatorios.
+- Campos opcionales.
+- Valores null.
+- Longitudes minimas y maximas.
+- Formato del RUC.
+- Validacion del email.
+- Normalizacion de espacios.
+- Rechazo de campos adicionales.
+- Proteccion del identificador.
+- Compatibilidad con las restricciones de ProveedorCreate.
+
+Resultado: 60 de 60 pruebas superadas.
+
+#### Pruebas HTTP
+
+Se ejecutaron 66 casos de prueba distribuidos
+en siete grupos.
+
+| Grupo | Ejecutadas | Superadas | Fallidas |
+|---|---:|---:|---:|
+| A | 7 | 7 | 0 |
+| B | 7 | 7 | 0 |
+| C | 15 | 15 | 0 |
+| D | 13 | 13 | 0 |
+| E | 12 | 12 | 0 |
+| F | 9 | 9 | 0 |
+| G | 3 | 3 | 0 |
+| Total | 66 | 66 | 0 |
+
+Las pruebas HTTP evaluaron el comportamiento del
+endpoint ante solicitudes validas e invalidas.
+
+Se verificaron los siguientes aspectos:
+
+- Actualizacion completa del proveedor.
+- Conservacion del identificador original.
+- Normalizacion de los datos recibidos.
+- Conservacion del RUC propio.
+- Reemplazo de los campos opcionales.
+- Asignacion de null a los campos opcionales omitidos.
+- Rechazo de datos invalidos.
+- Rechazo de campos adicionales.
+- Control de RUC duplicado.
+- Identificadores fuera del rango permitido.
+- Proveedores inexistentes.
+- Tipos de contenido incorrectos.
+- Cuerpos JSON mal formados.
+- Idempotencia de las solicitudes PUT.
+- Conservacion de los registros originales.
+
+Resultado: 66 de 66 pruebas superadas.
+
+#### Codigos HTTP evaluados
+
+| Codigo | Comportamiento esperado |
+|---|---|
+| 200 | Actualizacion correcta |
+| 400 | Identificador o datos invalidos |
+| 404 | Proveedor inexistente o ruta no reconocida |
+| 409 | RUC duplicado o conflicto de integridad |
+| 415 | Tipo de contenido incompatible con JSON |
+
+#### Pruebas de regresion
+
+Se ejecutaron 22 casos de regresion distribuidos
+en cuatro grupos.
+
+| Grupo | Ejecutadas | Superadas | Fallidas |
+|---|---:|---:|---:|
+| R-A | 6 | 6 | 0 |
+| R-B | 8 | 8 | 0 |
+| R-C | 4 | 4 | 0 |
+| R-D | 4 | 4 | 0 |
+| Total | 22 | 22 | 0 |
+
+Las pruebas de regresion permitieron verificar
+la compatibilidad con las operaciones existentes,
+el manejo de errores y la integridad de los datos.
+
+Resultado: 22 de 22 pruebas superadas.
+
+#### Compatibilidad con operaciones existentes
+
+Se verifico que la incorporacion de PUT no
+interfiere con las operaciones de consulta y
+creacion previamente implementadas.
+
+La ruta de coleccion de proveedores conserva
+sus operaciones GET y POST.
+
+La ruta individual conserva GET e incorpora PUT.
+
+#### Manejo de errores de integridad
+
+Se evaluo el comportamiento del endpoint ante
+excepciones IntegrityError simuladas.
+
+Se verificaron:
+
+- Identificacion de la restriccion proveedores_ruc_key.
+- Respuesta HTTP 409 para RUC duplicado.
+- Respuesta HTTP 409 para conflictos genericos.
+- Ejecucion de rollback.
+- Conservacion de los datos originales.
+- Recuperacion del funcionamiento de la API.
+
+Estas pruebas no equivalen a una prueba de
+concurrencia real entre transacciones independientes.
+
+#### Integridad referencial
+
+Antes de ejecutar las pruebas se genero un respaldo
+de los cinco proveedores existentes y las seis
+relaciones entre productos y proveedores.
+
+Los identificadores originales de proveedores fueron:
+
+~~~text
+1, 2, 5, 6, 7
+~~~
+
+Las relaciones originales fueron:
+
+| Producto ID | Proveedor ID |
+|---:|---:|
+| 1 | 1 |
+| 3 | 2 |
+| 4 | 5 |
+| 5 | 6 |
+| 6 | 7 |
+| 7 | 1 |
+
+Se verifico que las actualizaciones no modifican
+la clave primaria de los proveedores ni las
+referencias existentes en productos.proveedor_id.
+
+Tambien se verifico la integridad de las relaciones
+mediante el ORM de SQLAlchemy.
+
+#### Conservacion del estado original
+
+| Elemento | Estado inicial | Estado final |
+|---|---:|---:|
+| Proveedores | 5 | 5 |
+| Relaciones producto-proveedor | 6 | 6 |
+
+Los datos originales de los proveedores fueron
+conservados al finalizar las pruebas.
+
+No quedaron proveedores adicionales creados
+como consecuencia de las pruebas de PUT.
+
+Las relaciones originales permanecieron intactas.
+
+#### Verificaciones complementarias
+
+Adicionalmente se realizaron las siguientes auditorias:
+
+| Auditoria | Superadas | Fallidas |
+|---|---:|---:|
+| Registro HTTP | 15 | 0 |
+| Cierre de pruebas HTTP | 18 | 0 |
+| Estado inicial de regresion | 10 | 0 |
+| Cierre de regresion | 20 | 0 |
+| Total | 63 | 0 |
+
+Estas 63 verificaciones complementarias no se
+suman a las 148 pruebas funcionales registradas.
+
+Tampoco se contabilizan las comprobaciones
+documentales, las consultas preliminares ni
+las solicitudes auxiliares de restauracion.
+
+#### Estado de las rutas
+
+Al finalizar las pruebas se verificaron:
+
+- 8 rutas API.
+- 14 operaciones HTTP funcionales.
+- 8 operaciones GET.
+- 4 operaciones POST.
+- 2 operaciones PUT.
+- Ninguna operacion DELETE.
+- Ninguna operacion PATCH.
+- Ausencia de rutas duplicadas.
+
+HEAD y OPTIONS no se incluyen en el conteo
+de operaciones CRUD funcionales.
+
+#### Limitaciones de las pruebas
+
+- Los resultados corresponden al entorno de desarrollo.
+- No representan una cobertura completa del backend.
+- No se verifica la existencia del RUC en SUNAT.
+- No se verifica el digito de control del RUC.
+- No se garantiza la existencia del buzon de email.
+- Las pruebas de concurrencia real permanecen pendientes.
+- La autenticacion y autorizacion permanecen pendientes.
+- La incorporacion de una suite permanente de pruebas
+  automatizadas permanece pendiente.
+
+#### Resultado final
+
+La actualizacion de proveedores mediante PUT
+supero las 148 pruebas funcionales definidas.
+
+Se conservaron los datos originales y las relaciones
+entre productos y proveedores.
+
+La implementacion no requirio migraciones ni
+modificaciones de los modelos de base de datos.
+
+---
 
 ## 5. Productos
 
@@ -3618,7 +4235,16 @@ y deben reemplazarse por los valores reales.
 - [x] Superar 20 pruebas de regresion e integridad de PUT categorias.
 - [x] Completar la documentacion de PUT categorias.
 - [x] Realizar commit, push y sincronizacion de PUT categorias.
-- [ ] Implementar actualizacion de proveedores mediante PUT.
+- [x] Revisar rutas y repositorio para PUT de proveedores.
+- [x] Revisar resource, schema y modelo de proveedores.
+- [x] Definir el contrato HTTP de actualizacion de proveedores.
+- [x] Implementar ProveedorUpdate con 60 pruebas Pydantic superadas.
+- [x] Implementar PUT /api/proveedores/{id}.
+- [x] Verificar el registro HTTP del metodo PUT de proveedores.
+- [x] Superar 66 pruebas HTTP de actualizacion de proveedores.
+- [x] Superar 22 pruebas de regresion e integridad de PUT proveedores.
+- [x] Completar la documentacion de PUT proveedores.
+- [ ] Realizar commit, push y sincronizacion de PUT proveedores.
 - [ ] Implementar actualizacion de productos mediante PUT.
 - [ ] Implementar actualizacion de usuarios mediante PUT.
 - [ ] Implementar actualización de registros.
@@ -3755,19 +4381,21 @@ y la limpieza controlada de los datos de prueba.
 | Consulta individual de productos | 0 | 15 | 12 | 27 |
 | Consulta individual de usuarios | 0 | 13 | 12 | 25 |
 | Actualizacion de categorias mediante PUT | 30 | 40 | 20 | 90 |
-| Total | 30 | 97 | 68 | 195 |
+| Actualizacion de proveedores mediante PUT | 60 | 66 | 22 | 148 |
+| Total | 90 | 163 | 90 | 343 |
 
 Resumen de resultados:
 
-- Pruebas ejecutadas: 195.
-- Pruebas superadas: 195.
+- Pruebas ejecutadas: 343.
+- Pruebas superadas: 343.
 - Pruebas fallidas: 0.
 - Porcentaje de éxito: 100 %.
 
 Este balance corresponde a la implementacion
 de las consultas individuales de categorias,
 proveedores, productos y usuarios por ID,
-y a la actualizacion de categorias mediante PUT.
+y a la actualizacion de categorias y proveedores
+mediante PUT.
 
 ### Balance general acumulado
 
@@ -3782,12 +4410,13 @@ y a la actualizacion de categorias mediante PUT.
 | Consulta individual de productos | 0 | 15 | 12 | 27 |
 | Consulta individual de usuarios | 0 | 13 | 12 | 25 |
 | Actualizacion de categorias mediante PUT | 30 | 40 | 20 | 90 |
-| Total | 179 | 155 | 99 | 433 |
+| Actualizacion de proveedores mediante PUT | 60 | 66 | 22 | 148 |
+| Total | 239 | 221 | 121 | 581 |
 
 Resumen general:
 
-- Pruebas ejecutadas: 433.
-- Pruebas superadas: 433.
+- Pruebas ejecutadas: 581.
+- Pruebas superadas: 581.
 - Pruebas fallidas: 0.
 - Porcentaje de éxito: 100 %.
 

@@ -1,4 +1,3 @@
-
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 
@@ -19,6 +18,12 @@ class ProveedorCreate(BaseModel):
     )
     direccion: str | None = Field(
         default=None, min_length=1, max_length=255
+    )
+
+
+class ProveedorUpdate(ProveedorCreate):
+    model_config = ConfigDict(
+        extra="forbid"
     )
 
 

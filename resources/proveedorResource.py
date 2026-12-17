@@ -5,11 +5,15 @@ from flask import request
 from flask_restful import Resource
 from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
+from werkzeug.exceptions import BadRequest, UnsupportedMediaType
 
 from db import db
 from models.proveedor import Proveedor
-from schemas.proveedor import ProveedorCreate, ProveedorResponse
-
+from schemas.proveedor import (
+    ProveedorCreate,
+    ProveedorUpdate,
+    ProveedorResponse
+)
 
 MAX_POSTGRES_INTEGER = 2_147_483_647
 
@@ -84,4 +88,81 @@ class ProveedorDetailResource(Resource):
 
         return ProveedorResponse.model_validate(
             proveedor, from_attributes=True
+        ).model_dump(mode="json"), 200
+
+    def put(self, id):
+        if not 1 <= id <= MAX_POSTGRES_INTEGER:
+            return {
+                "msg": "El ID debe estar entre 1 y 2147483647"
+            }, 400
+
+        proveedor = db.session.get(Proveedor, id)
+
+        if proveedor is None:
+            return {
+                "msg": "El proveedor no existe"
+            }, 404
+
+        try:
+            cuerpo = request.get_json()
+
+        except UnsupportedMediaType:
+            return {
+                "msg": "El Content-Type debe ser application/json"
+            }, 415
+
+        except BadRequest:
+            return {
+                "msg": "JSON inválido"
+            }, 400
+
+        try:
+            data = ProveedorUpdate.model_validate(cuerpo)
+
+        except ValidationError as e:
+            return {
+                "msg": "Datos inválidos",
+                "errores": json.loads(e.json())
+            }, 400
+
+        duplicado = Proveedor.query.filter(
+            Proveedor.ruc == data.ruc,
+            Proveedor.id != id
+        ).first()
+
+        if duplicado is not None:
+            return {
+                "msg": "El RUC del proveedor ya existe"
+            }, 409
+
+        try:
+            proveedor.nombre = data.nombre
+            proveedor.ruc = data.ruc
+            proveedor.telefono = data.telefono
+            proveedor.email = data.email
+            proveedor.direccion = data.direccion
+
+            db.session.commit()
+
+        except IntegrityError as e:
+            db.session.rollback()
+
+            restriccion = getattr(
+                getattr(e.orig, "diag", None),
+                "constraint_name",
+                None
+            )
+
+            if restriccion == "proveedores_ruc_key":
+                return {
+                    "msg": "El RUC del proveedor ya existe"
+                }, 409
+
+            return {
+                "msg": "Conflicto de integridad en la base de datos"
+            }, 409
+
+        return ProveedorResponse.model_validate(
+            proveedor,
+            from_attributes=True
         ).model_dump(mode="json"), 200

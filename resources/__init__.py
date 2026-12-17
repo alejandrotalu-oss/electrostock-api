@@ -4,3 +4,4 @@ from .userResource import UserResource, UserDetailResource
 from .categoriaResource import CategoriaResource, CategoriaDetailResource
 from .proveedorResource import ProveedorResource, ProveedorDetailResource
 from .productoResource import ProductoResource, ProductoDetailResource
+from .imagenResource import ImagenResource

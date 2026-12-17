@@ -1,3 +1,4 @@
+
 from flask_restful import Api
 
 from resources import (
@@ -8,7 +9,8 @@ from resources import (
     ProveedorResource,
     ProveedorDetailResource,
     ProductoResource,
-    ProductoDetailResource
+    ProductoDetailResource,
+    ImagenResource
 )
 
 
@@ -33,3 +35,4 @@ def register_routes(api: Api):
         ProductoDetailResource,
         "/api/productos/<int:id>"
     )
+    api.add_resource(ImagenResource, "/api/imagenes")
